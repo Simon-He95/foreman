@@ -54,6 +54,7 @@
     "daemon": "node src/cli.mjs daemon",
     "demo": "node src/cli.mjs demo",
     "test": "node --test test/*.test.mjs",
+    "test:cross-platform": "node --test test/cross-platform.test.mjs",
     "doctor": "node src/cli.mjs doctor",
     "prepublishOnly": "npm test",
     "t3:register-mock": "node scripts/setup-t3-mock.mjs",

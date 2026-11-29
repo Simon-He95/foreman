@@ -197,7 +197,7 @@ changes.
 | T3 Code 0.1.x | real agents, T3 master | separate app/server; tested with `0.1.11` |
 | ACP provider + auth | real agents | DimAgent is the reference path; Codex/Claude work through T3 |
 | Git project directory | real agents | native lineage needs the master and task in the same T3 project |
-| macOS or Linux | tested platforms | Windows is untested; launchd service is macOS-only |
+| macOS / Linux / Windows | tested platforms | full CI suite on macOS/Linux; Windows has a backend/CLI smoke job; launchd service is macOS-only |
 | Ports `3773` / `3777` | T3 / Foreman dashboard | change them if occupied |
 
 If you do not install T3, you can still run the mock demo and the dashboard.
@@ -459,9 +459,9 @@ See [SECURITY.md](SECURITY.md) and [docs/security.md](docs/security.md).
 
 Foreman is **1.5.x**. The ledger, leases, retries, completion contracts, mock
 adapter, T3 adapter, dashboard, worker mode, native lineage path, schema
-migrations, and macOS CI are implemented and covered by the test suite
-(`npm test`). The real T3 + DimAgent path has been exercised end-to-end on the
-maintainer's machine.
+migrations, Linux/macOS CI, and a Windows smoke job are implemented and covered
+by the test suite (`npm test`). The real T3 + DimAgent path was exercised
+end-to-end against T3 `0.1.11`; see [docs/verification.md](docs/verification.md).
 
 Known limits and the roadmap are tracked in
 [docs/README.md](docs/README.md#status-and-limits) and

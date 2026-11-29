@@ -30,6 +30,20 @@ jobs:
       - run: npm test
       - run: npm pack --dry-run
 
+  windows-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.13.0
+          cache: npm
+      - run: npm ci
+      - run: npm run verify-release
+      - run: npm run test:cross-platform
+      - run: npm pack --dry-run
+
   macos:
     runs-on: macos-latest
     timeout-minutes: 20

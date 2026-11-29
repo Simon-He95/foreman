@@ -17,14 +17,16 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const CONFIG_PATH = path.resolve(
+  process.env.FOREMAN_CONFIG || path.join(ROOT, "foreman.config.json"),
+);
+const CONFIG_DIR = path.dirname(CONFIG_PATH);
 const sessions = new Map();
 let buffer = "";
 
 function readConfig() {
   try {
-    return JSON.parse(
-      fs.readFileSync(path.join(ROOT, "foreman.config.json"), "utf8"),
-    );
+    return JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
   } catch {
     return {};
   }
@@ -49,7 +51,7 @@ let mcpSequence = 1;
 
 function readToken() {
   if (process.env.FOREMAN_TOKEN) return process.env.FOREMAN_TOKEN;
-  const dataDir = path.resolve(ROOT, config.dataDir || ".foreman");
+  const dataDir = path.resolve(CONFIG_DIR, config.dataDir || ".foreman");
   for (const file of [
     process.env.FOREMAN_TOKEN_FILE,
     path.join(dataDir, "access-token"),

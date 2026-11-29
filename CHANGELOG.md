@@ -17,6 +17,10 @@ All notable changes to Foreman are documented here. The format follows
   counts, workers, uptime, and build identity.
 - `foreman doctor --json` provides a machine-readable, secret-free diagnostic
   summary for support and CI.
+- `docs/verification.md` records the automated/CI/real-T3 coverage matrix and
+  explicit platform limits.
+- CI now includes a Windows backend/CLI smoke job; the full POSIX-shell worker
+  suite remains macOS/Linux.
 
 ### Fixed
 
@@ -37,6 +41,9 @@ All notable changes to Foreman are documented here. The format follows
   "already exists".
 - `foreman master create` uses the same creation path as the server, including
   the `t3` adapter/catalog preflight, binding checks, and project selection.
+- The Foreman ACP provider honors `FOREMAN_CONFIG` and resolves a relative
+  `dataDir`/access-token path against that config file, so a T3 `foreman`
+  provider can target a project other than the package root.
 
 ## [1.5.4] - 2026-11-27
 

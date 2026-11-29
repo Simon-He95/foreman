@@ -2934,7 +2934,22 @@ test("HTTP API requires a token and enforces project roots", async () => {
 
 test("Foreman ACP provider forwards prompts to /api/ask", async () => {
   let received = null;
+  let receivedAuth = null;
   let askCount = 0;
+  const acpDir = tempDir();
+  const acpData = path.join(acpDir, "data");
+  fs.mkdirSync(acpData, { recursive: true });
+  fs.writeFileSync(path.join(acpData, "access-token"), "smoke-token\n");
+  const acpConfig = path.join(acpDir, "foreman.config.json");
+  fs.writeFileSync(
+    acpConfig,
+    JSON.stringify({
+      dataDir: "./data",
+      port: 1,
+      leaderMode: "rule",
+      leaderChoices: [{ provider: "smoke", model: "smoke-model" }],
+    }),
+  );
   const server = http.createServer((req, res) => {
     if (req.method !== "POST" || req.url !== "/api/ask") {
       res.writeHead(404);
@@ -2948,6 +2963,7 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
     req.on("end", () => {
       askCount += 1;
       received = JSON.parse(body);
+      receivedAuth = req.headers.authorization || null;
       const payload = JSON.stringify({
         ok: true,
         reply: ["FOREMAN_ACP_TEST", "FOREMAN_ACP_SECOND", "FOREMAN_ACP_THIRD"][
@@ -2968,6 +2984,7 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
       cwd: ROOT,
       env: {
         ...process.env,
+        FOREMAN_CONFIG: acpConfig,
         FOREMAN_CONTROL_URL: `http://127.0.0.1:${port}`,
       },
       stdio: ["pipe", "pipe", "pipe"],
@@ -3140,9 +3157,11 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
     assert.deepEqual(result.find((message) => message.id === 7).result, {
       stopReason: "end_turn",
     });
+    assert.equal(receivedAuth, "Bearer smoke-token");
   } finally {
     child.kill();
     await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(acpDir, { recursive: true, force: true });
   }
 });
 

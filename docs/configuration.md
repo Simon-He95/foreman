@@ -1,7 +1,10 @@
 # Configuration
 
 Foreman reads `foreman.config.json` from the current directory, then applies
-environment variables and CLI flags.
+environment variables and CLI flags. Set `FOREMAN_CONFIG` to an absolute config
+path when a T3 `foreman` provider must target a project other than the package
+root; the ACP wrapper also resolves a relative `dataDir` against that config
+file's directory.
 
 Start with:
 

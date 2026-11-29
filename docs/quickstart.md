@@ -19,7 +19,7 @@ matches what you want.
 | T3 Code `0.1.x` | real workers and the T3 master | separate app/server; tested with `0.1.11` |
 | ACP provider + authentication | real workers | DimAgent is the reference path; Codex/Claude work through T3 |
 | A project directory | real workers | use a Git repo; native lineage requires one T3 project |
-| macOS or Linux | tested platforms | Windows is untested; macOS launchd service is macOS-only |
+| macOS / Linux / Windows | tested platforms | full CI suite on macOS/Linux; Windows has a backend/CLI smoke job; launchd service is macOS-only |
 | Port `3773` | T3 Code | change it if occupied |
 | Port `3777` | Foreman dashboard | change it if occupied |
 
