@@ -16,14 +16,14 @@ npm pack --dry-run
 npm audit --omit=dev
 ```
 
-`npm test` currently covers 71 tests, including:
+`npm test` currently covers 72 tests, including:
 
 | Area | Representative coverage |
 | --- | --- |
 | Ledger and schema | additive migrations, migration backup, newer-schema refusal, idempotency unique index |
 | Task lifecycle | enqueue, claim, lease/heartbeat, retry, cancel, resume, completion contracts, lost-thread reconciliation |
 | HTTP API | auth, Host/Origin checks, body limits, project roots, task actions, `/api/state`, `/api/setup` |
-| Idempotency | DB-level duplicate, HTTP first/duplicate response, CLI flag, dashboard-generated key |
+| Idempotency | DB-level duplicate, HTTP first/duplicate response, CLI `add --idempotency-key`, dashboard-generated key |
 | Observability | `/api/health` readiness, `/api/metrics`, `doctor --json` shape and optional checks |
 | Master behavior | cross-master concurrent turns, stale-FC handling under `leaderMode: rule`, no-catalog rejection, T3 session reuse |
 | Notifications | synchronous delivery success/failure and fire-and-forget routing |
@@ -43,9 +43,18 @@ setup on any Node platform and is what the Windows smoke job runs.
 | macOS | 24 | `npm test`, release check, pack |
 | Windows | 22.13.0 | `test:cross-platform`, release check, pack |
 
-Windows coverage is intentionally a backend/CLI smoke, not the full POSIX-shell
-worker suite. A full Windows worker matrix requires replacing the shell-based
-test fixtures and is not claimed by this release.
+Observed on PR #3: Ubuntu 22.13/24, macOS, Windows, and GitGuardian checks all
+passed. Windows coverage is intentionally a backend/CLI smoke, not a claim that
+the POSIX-shell worker fixtures are portable; a full Windows worker matrix
+requires replacing those fixtures and is not claimed by this release.
+
+## Dashboard double-submit smoke
+
+A mock control plane was started with `startServer`, the dashboard was opened in
+the shared browser, and the add form was submitted twice in the same tick. The
+form uses one generated `idempotencyKey` per open/draft; `/api/state` showed
+exactly one `queued` task with one id. This is the browser-level counterpart to
+the HTTP/DB idempotency tests.
 
 ## Real T3 smoke
 

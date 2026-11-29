@@ -1476,6 +1476,59 @@ test("foreman init refuses an unavailable explicit T3 target", () => {
   }
 });
 
+test("CLI add accepts an idempotency key without duplicating", () => {
+  const dir = tempDir();
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        path.join(ROOT, "src", "cli.mjs"),
+        "init",
+        "--yes",
+        "--adapter",
+        "mock",
+        "--project",
+        ".",
+        "--data-dir",
+        "data",
+        "--port",
+        "3996",
+      ],
+      { cwd: dir, stdio: "pipe" },
+    );
+    const args = [
+      path.join(ROOT, "src", "cli.mjs"),
+      "add",
+      "cli idempotent task",
+      "--brief",
+      "must not duplicate",
+      "--adapter",
+      "mock",
+      "--idempotency-key",
+      "cli-idempotency-key",
+    ];
+    const first = execFileSync(process.execPath, args, {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    const second = execFileSync(process.execPath, args, {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    const firstId = first.trim().split(/\s+/)[0];
+    const secondId = second.trim().split(/\s+/)[0];
+    assert.equal(secondId, firstId);
+    const db = openDb(path.join(dir, "data", "foreman.db"));
+    try {
+      assert.equal(counts(db).total, 1);
+    } finally {
+      db.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("--cwd initializes and reads a config in the target directory", () => {
   const dir = tempDir();
   const target = path.join(dir, "repo");
