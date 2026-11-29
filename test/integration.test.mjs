@@ -1476,6 +1476,64 @@ test("foreman init refuses an unavailable explicit T3 target", () => {
   }
 });
 
+test("init --register reuses an existing config and registers the provider", () => {
+  const dir = tempDir();
+  const home = path.join(dir, "t3-home");
+  const target = path.join(dir, "repo");
+  fs.mkdirSync(target);
+  fs.writeFileSync(
+    path.join(target, "foreman.config.json"),
+    JSON.stringify({ adapter: "t3" }),
+  );
+  try {
+    const output = execFileSync(
+      process.execPath,
+      [
+        path.join(ROOT, "src", "cli.mjs"),
+        "init",
+        "--register",
+        "--cwd",
+        target,
+      ],
+      {
+        cwd: dir,
+        env: { ...process.env, T3CODE_HOME: home },
+        encoding: "utf8",
+      },
+    );
+    assert.match(output, /Foreman provider registered/);
+    const settings = JSON.parse(
+      fs.readFileSync(path.join(home, "userdata", "settings.json"), "utf8"),
+    );
+    assert.equal(settings.providerInstances.foreman.enabled, true);
+    assert.equal(
+      JSON.parse(fs.readFileSync(path.join(target, "foreman.config.json"), "utf8"))
+        .adapter,
+      "t3",
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI status refuses an unconfigured directory without creating a ledger", () => {
+  const dir = tempDir();
+  try {
+    assert.throws(
+      () =>
+        execFileSync(
+          process.execPath,
+          [path.join(ROOT, "src", "cli.mjs"), "status"],
+          { cwd: dir, stdio: "pipe" },
+        ),
+      /no foreman config/,
+    );
+    assert.equal(fs.existsSync(path.join(dir, ".foreman")), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("CLI add accepts an idempotency key without duplicating", () => {
   const dir = tempDir();
   try {
