@@ -22,6 +22,7 @@ queue, routing, status, and retry layer around them.
 - [Quickstart](quickstart.md) — choose a path: 2-minute mock demo, persistent
   mock control plane, or real T3 setup in 10–20 minutes
 - [Design](../DESIGN.md) — principles, non-goals, runtime topology, module map
+- [Why Foreman](why-foreman.md) — one-page positioning, T3 boundary, three promises
 - [Concepts](concepts.md) — master, workers, ledger, lineage, effort
 - [Commands](commands.md) — CLI, task flags, and model catalog
 - [Configuration](configuration.md) — every config key and environment variable
@@ -32,13 +33,14 @@ queue, routing, status, and retry layer around them.
 - [Security](security.md) — tokens, loopback, remote access
 - [Troubleshooting](troubleshooting.md) — common provider/task failures
 - [Maintainers](maintainers.md) — GitHub metadata and release checklist
+- [Verification](verification.md) — test matrix, CI evidence, real T3 smoke, and explicit gaps
 
 ## Status and limits
 
-Foreman is 1.3. The ledger, leases, retries, completion contracts, mock and
+Foreman is 1.6.x. The ledger, leases, retries, completion contracts, mock and
 T3 adapters, dashboard, workers, native lineage, resolved target plans,
 automatic T3 thread reconciliation, npm update awareness, schema migrations,
-and macOS CI are implemented and covered by `npm test`. The supported real path
+Linux/macOS CI and a Windows smoke job are implemented and covered by `npm test`/`npm run test:cross-platform`. The supported real path
 is T3 Code + a T3 ACP provider; DimAgent is the reference provider.
 
 Known limits:

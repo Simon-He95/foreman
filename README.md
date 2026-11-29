@@ -9,8 +9,8 @@
 [![CI](https://github.com/Simon-He95/foreman/actions/workflows/ci.yml/badge.svg)](https://github.com/Simon-He95/foreman/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/foreman-ops.svg)](https://www.npmjs.com/package/foreman-ops)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%3E%3D22.5-339933.svg)](package.json)
-[![Status: 1.4](https://img.shields.io/badge/status-1.4-2f6b4f.svg)](#status)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.13-339933.svg)](package.json)
+[![Status: 1.6](https://img.shields.io/badge/status-1.6-2f6b4f.svg)](#status)
 
 You talk to one Foreman session. It dispatches work to as many worker threads
 as the task needs, watches the whole history, receives every completion, and
@@ -34,6 +34,8 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   can create/bind the master in one click instead of making you wire it by hand.
 - **Durable ledger** — tasks, leases, attempts, events, inbox, chat. Restarting
   the process does not forget what was running.
+- **Idempotent task creation** — `--idempotency-key` (or `idempotencyKey` on
+  `POST /api/tasks`) makes retries/double-clicks return the existing task.
 - **Leases, not guesses** — a silent worker is not a completed worker. Missing
   T3 threads are reconciled and marked `lost` rather than silently restarted;
   terminal history is kept unless explicitly pruned.
@@ -116,8 +118,10 @@ not have to manage the thread list.
 6. **T3 lineage is optional.** It is a debugging view, not the one-session UX.
 
 This is why Foreman is neither “another orchestration layer” nor a T3 replacement. It is
-the missing **one-session operations layer** between a person and an agent fleet. Full
-rationale, module map, and non-goals: [DESIGN.md](DESIGN.md).
+the missing **one-session operations layer** between a person and an agent fleet. The
+one-page positioning and the three operational promises are in
+[docs/why-foreman.md](docs/why-foreman.md); full rationale, module map, and non-goals:
+[DESIGN.md](DESIGN.md).
 
 ### Why one session
 
@@ -172,8 +176,8 @@ truth. Design rationale, non-goals, and the module map live in
 
 | Goal | Needs | First-run time | Start |
 | --- | --- | --- | --- |
-| See the ledger and dashboard | Node.js >= 22.5 | ~2 min | `npm install -g foreman-ops` then `foreman demo --duration 20` |
-| Run a mock control plane | Node.js >= 22.5 | ~3 min | `foreman init --yes --adapter mock` then `foreman up` |
+| See the ledger and dashboard | Node.js >= 22.13 | ~2 min | `npm install -g foreman-ops` then `foreman demo --duration 20` |
+| Run a mock control plane | Node.js >= 22.13 | ~3 min | `foreman init --yes --adapter mock` then `foreman up` |
 | Run real coding agents | Node.js + T3 Code + an authenticated ACP provider | 10–20 min | [T3 setup](#use-with-t3-code) |
 | Chat with Foreman inside T3 | the real path + a registered provider | +5 min | `foreman master create` |
 
@@ -191,11 +195,11 @@ changes.
 
 | Dependency | Required for | Notes |
 | --- | --- | --- |
-| Node.js >= 22.5 | everything | uses `node:sqlite` |
+| Node.js >= 22.13 | everything | uses `node:sqlite` |
 | T3 Code 0.1.x | real agents, T3 master | separate app/server; tested with `0.1.11` |
 | ACP provider + auth | real agents | DimAgent is the reference path; Codex/Claude work through T3 |
 | Git project directory | real agents | native lineage needs the master and task in the same T3 project |
-| macOS or Linux | tested platforms | Windows is untested; launchd service is macOS-only |
+| macOS / Linux / Windows | tested platforms | full CI suite on macOS/Linux; Windows has a backend/CLI smoke job; launchd service is macOS-only |
 | Ports `3773` / `3777` | T3 / Foreman dashboard | change them if occupied |
 
 If you do not install T3, you can still run the mock demo and the dashboard.
@@ -204,7 +208,7 @@ not edit your code or run a model.
 
 ## Quickstart
 
-Requirements: Node.js **>= 22.5**. T3 Code is only needed for real worker
+Requirements: Node.js **>= 22.13**. T3 Code is only needed for real worker
 threads; the demo and mock control plane use a local adapter.
 
 ### 1. Install the CLI
@@ -455,11 +459,11 @@ See [SECURITY.md](SECURITY.md) and [docs/security.md](docs/security.md).
 
 ## Status
 
-Foreman is **1.2**. The ledger, leases, retries, completion contracts, mock
+Foreman is **1.6.x**. The ledger, leases, retries, completion contracts, mock
 adapter, T3 adapter, dashboard, worker mode, native lineage path, schema
-migrations, and macOS CI are implemented and covered by the test suite
-(`npm test`). The real T3 + DimAgent path has been exercised end-to-end on the
-maintainer's machine.
+migrations, Linux/macOS CI, and a Windows smoke job are implemented and covered
+by the test suite (`npm test`). The real T3 + DimAgent path was exercised
+end-to-end against T3 `0.1.11`; see [docs/verification.md](docs/verification.md).
 
 Known limits and the roadmap are tracked in
 [docs/README.md](docs/README.md#status-and-limits) and

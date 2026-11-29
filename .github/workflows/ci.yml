@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [22.13.0, 24]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -26,7 +26,23 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - run: npm run verify-release
       - run: npm test
+      - run: npm run demo:resilience
+      - run: npm pack --dry-run
+
+  windows-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.13.0
+          cache: npm
+      - run: npm ci
+      - run: npm run verify-release
+      - run: npm run test:cross-platform
       - run: npm pack --dry-run
 
   macos:
@@ -39,5 +55,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run verify-release
       - run: npm test
+      - run: npm run demo:resilience
       - run: npm pack --dry-run

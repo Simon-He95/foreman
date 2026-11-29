@@ -1177,9 +1177,10 @@ export class LeaderLoop {
       });
       const message = `[自动唤醒] ${items.length} 个任务状态变化：\n${lines.join("\n")}`;
       const masterThreadId = getMeta(this.db, "master_thread_id");
-      const selectedFc = masterThreadId
-        ? getMasterFc(this.db, masterThreadId)
-        : null;
+      const selectedFc =
+        masterThreadId && this.config.leaderMode !== "rule"
+          ? getMasterFc(this.db, masterThreadId)
+          : null;
       const result = await this.leader.turn({
         message,
         trigger: "completion_batch",

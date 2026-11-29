@@ -6,8 +6,8 @@ matches what you want.
 
 | Path | What you get | Needs | Time |
 | --- | --- | --- | --- |
-| A. See it | mock tasks, dashboard, ledger, completion wakeups | Node.js >= 22.5 | ~2 min |
-| B. Mock control plane | persistent dashboard/API with mock workers | Node.js >= 22.5 | ~5 min |
+| A. See it | mock tasks, dashboard, ledger, completion wakeups | Node.js >= 22.13 | ~2 min |
+| B. Mock control plane | persistent dashboard/API with mock workers | Node.js >= 22.13 | ~5 min |
 | C. Real agents | T3 threads that edit a real project | Node + T3 Code + authenticated ACP provider | 10–20 min |
 | D. T3 master | chat with Foreman inside T3 and receive notifications | C + registered Foreman provider | +5 min |
 
@@ -15,11 +15,11 @@ matches what you want.
 
 | Dependency | Required for | Notes |
 | --- | --- | --- |
-| Node.js **>= 22.5** | everything | Foreman uses `node:sqlite` |
+| Node.js **>= 22.13** | everything | Foreman uses `node:sqlite` |
 | T3 Code `0.1.x` | real workers and the T3 master | separate app/server; tested with `0.1.11` |
 | ACP provider + authentication | real workers | DimAgent is the reference path; Codex/Claude work through T3 |
 | A project directory | real workers | use a Git repo; native lineage requires one T3 project |
-| macOS or Linux | tested platforms | Windows is untested; macOS launchd service is macOS-only |
+| macOS / Linux / Windows | tested platforms | full CI suite on macOS/Linux; Windows has a backend/CLI smoke job; launchd service is macOS-only |
 | Port `3773` | T3 Code | change it if occupied |
 | Port `3777` | Foreman dashboard | change it if occupied |
 
@@ -252,7 +252,7 @@ first real setup and much less afterwards.
 | No completion notification | `foreman master show`; rebind with `foreman master set mcp:<id>` if the thread was deleted. |
 | Dashboard port is busy | Change `port` in `foreman.config.json` or pass `--port`. |
 | `foreman: command not found` | Run `npm install -g .` or use `node src/cli.mjs` from the checkout. |
-| npm install fails on old Node | Upgrade to Node 22.5+; `node:sqlite` is required. |
+| npm install fails on old Node | Upgrade to Node 22.13+; `node:sqlite` is required. |
 
 For deeper setup, see [Configuration](configuration.md), [Workers](workers.md),
 and [Troubleshooting](troubleshooting.md).

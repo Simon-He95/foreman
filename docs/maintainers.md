@@ -12,8 +12,9 @@ Use these values for the repository settings; they are the canonical copy:
   (GitHub → Settings → General → Social preview; the API has no upload endpoint)
 - **Issues**: on; **Discussions**: on; **Wiki**: off; **Projects**: off
 - **Merge policy**: squash merge; delete branch on merge
-- **Branch protection**: `main` requires `test (22)` and `test (24)`; linear
-  history; no force pushes or deletions; conversation resolution on
+- **Branch protection**: `main` requires `test (22.13.0)`, `test (24)`, and
+  `windows-smoke`; linear history; no force pushes or deletions; conversation
+  resolution on
 
 ## Release checklist
 
@@ -23,9 +24,17 @@ The normal release is one command:
 npm run release
 ```
 
+For the prepared 1.6.0 GA-hardening release, use the explicit one-command path
+from a clean `main`:
+
+```bash
+npm run release -- --release 1.6.0
+```
+
 `bumpp` asks whether this is patch / minor / major / custom. The script then
 checks a clean `main`, runs tests, bumps `package.json` / `package-lock.json`,
-publishes to npm, verifies the registry, then commits, tags, and pushes.
+verifies the `[1.6.0]` CHANGELOG section, publishes to npm, verifies the
+registry, then commits, tags, and pushes.
 
 By default the script uses npm's **web/security-key 2FA** flow. npm opens its
 browser authorization URL; the script does not prompt for an OTP. This requires

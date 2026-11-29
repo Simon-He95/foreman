@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { ensureAuthToken, hashToken, isLoopbackHost, tokenFromRequest, tokenMatches } from "./auth.mjs";
 import {
   addTask,
+  appendEvent,
   counts,
   dashboardTasks,
   getMasterFc,
@@ -13,7 +14,9 @@ import {
   getTask,
   getWorkerByTokenHash,
   getWorkerModelRoutes,
+  findTaskByIdempotencyKey,
   importRunningTask,
+  newId,
   pruneTasks,
   recentChat,
   recentEvents,
@@ -23,6 +26,7 @@ import {
   setMeta,
   setWorkerModelRoutes,
   setWorkerStatus,
+  schemaVersion,
   stateVersion,
   touchWorker,
 } from "./db.mjs";
@@ -57,7 +61,8 @@ import {
   resolveTaskProject,
 } from "./registry.mjs";
 import { buildStateCard, contractLabel, formatDuration, shortPath, STATUS_LABEL } from "./state.mjs";
-import { checkForUpdate, readUpdateCache } from "./update.mjs";
+import { checkForUpdate, currentVersion, readUpdateCache } from "./update.mjs";
+import { advertisedModelChoices } from "./leader-options.mjs";
 import { createMasterSession, masterDefaults } from "./master-session.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -442,17 +447,121 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
       }
 
       if (req.method === "GET" && pathname === "/api/health") {
-        json(res, 200, {
-          ok: true,
+        let dbOk = true;
+        try {
+          db.prepare("SELECT 1").get();
+        } catch {
+          dbOk = false;
+        }
+        let adapterOk = null;
+        let adapterDetail = null;
+        if (config.adapter === "t3") {
+          if (!daemon) {
+            adapterOk = false;
+            adapterDetail = "daemon is not running";
+          } else {
+            try {
+              const health = await daemon.adapterFor({ adapter: "t3" }).health();
+              adapterOk = Boolean(health.ok);
+              adapterDetail = health.detail || null;
+            } catch (error) {
+              adapterOk = false;
+              adapterDetail = error.message;
+            }
+          }
+        }
+        const ok = dbOk && adapterOk !== false;
+        json(res, ok ? 200 : 503, {
+          ok,
+          version: currentVersion(),
+          schemaVersion: schemaVersion(db),
           pid: process.pid,
           uptimeMs: daemon ? Date.now() - daemon.startedAt : null,
           counts: counts(db),
           db: config.dbPath,
+          database: { ok: dbOk },
           adapter: config.adapter,
+          adapterHealth: { ok: adapterOk, detail: adapterDetail },
           executionMode: config.executionMode,
           leaderMode: config.leaderMode,
+          masterThreadId: getMeta(db, "master_thread_id") || null,
           workerProtocolVersion: WORKER_PROTOCOL_VERSION,
         });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/metrics") {
+        const taskCounts = counts(db);
+        const workers = workerSnapshot(db);
+        const eventCounts = Object.fromEntries(
+          db
+            .prepare(
+              "SELECT type, COUNT(*) AS count FROM events WHERE type IN ('retry', 'manual_retry', 'contract_failed', 'idempotent_replay', 'thread_missing') GROUP BY type",
+            )
+            .all()
+            .map((row) => [row.type, Number(row.count) || 0]),
+        );
+        const ages = db
+          .prepare(
+            `SELECT
+               (SELECT MIN(created_at) FROM tasks WHERE status = 'queued') AS oldest_queued,
+               (SELECT MIN(COALESCE(started_at, created_at)) FROM tasks WHERE status = 'running') AS oldest_running`,
+          )
+          .get();
+        const nowMs = Date.now();
+        const oldestQueuedSeconds = ages?.oldest_queued
+          ? Math.max(0, Math.floor((nowMs - ages.oldest_queued) / 1000))
+          : 0;
+        const oldestRunningSeconds = ages?.oldest_running
+          ? Math.max(0, Math.floor((nowMs - ages.oldest_running) / 1000))
+          : 0;
+        const metricLines = [
+          "# HELP foreman_up Foreman control plane liveness.",
+          "# TYPE foreman_up gauge",
+          "foreman_up 1",
+          "# HELP foreman_uptime_seconds Control plane uptime in seconds.",
+          "# TYPE foreman_uptime_seconds gauge",
+          `foreman_uptime_seconds ${daemon ? (Date.now() - daemon.startedAt) / 1000 : 0}`,
+          "# HELP foreman_tasks Current tasks by status.",
+          "# TYPE foreman_tasks gauge",
+          ...["queued", "running", "blocked", "done", "failed", "lost", "cancelled"].map(
+            (status) => `foreman_tasks{status="${status}"} ${taskCounts[status] || 0}`,
+          ),
+          "# HELP foreman_tasks_total Current tasks across all statuses.",
+          "# TYPE foreman_tasks_total gauge",
+          `foreman_tasks_total ${taskCounts.total || 0}`,
+          "# HELP foreman_retries_total Automatic and manually requested retries.",
+          "# TYPE foreman_retries_total counter",
+          `foreman_retries_total ${(eventCounts.retry || 0) + (eventCounts.manual_retry || 0)}`,
+          "# HELP foreman_contract_failures_total Completion contracts that rejected a worker done.",
+          "# TYPE foreman_contract_failures_total counter",
+          `foreman_contract_failures_total ${eventCounts.contract_failed || 0}`,
+          "# HELP foreman_idempotent_replays_total Duplicate task submissions returned the existing task.",
+          "# TYPE foreman_idempotent_replays_total counter",
+          `foreman_idempotent_replays_total ${eventCounts.idempotent_replay || 0}`,
+          "# HELP foreman_thread_missing_total Worker threads that disappeared and were reconciled.",
+          "# TYPE foreman_thread_missing_total counter",
+          `foreman_thread_missing_total ${eventCounts.thread_missing || 0}`,
+          "# HELP foreman_oldest_queued_seconds Age of the oldest queued task.",
+          "# TYPE foreman_oldest_queued_seconds gauge",
+          `foreman_oldest_queued_seconds ${oldestQueuedSeconds}`,
+          "# HELP foreman_oldest_running_seconds Age of the oldest running task.",
+          "# TYPE foreman_oldest_running_seconds gauge",
+          `foreman_oldest_running_seconds ${oldestRunningSeconds}`,
+          "# HELP foreman_workers Registered workers.",
+          "# TYPE foreman_workers gauge",
+          `foreman_workers ${workers.length}`,
+          `foreman_workers_online ${workers.filter((worker) => worker.online).length}`,
+          "# HELP foreman_info Build and configuration identity.",
+          "# TYPE foreman_info gauge",
+          `foreman_info{version="${String(currentVersion()).replaceAll('"', '\\"')}",adapter="${String(config.adapter).replaceAll('"', '\\"')}",execution_mode="${String(config.executionMode).replaceAll('"', '\\"')}"} 1`,
+        ];
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          "content-type": "text/plain; charset=utf-8",
+          "cache-control": "no-store",
+        });
+        res.end(`${metricLines.join("\n")}\n`);
         return;
       }
 
@@ -471,6 +580,24 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           ? getMasterProject(db, masterThreadId)
           : null;
         const defaults = masterDefaults(config);
+        const advertised = advertisedModelChoices(config);
+        const explicitLeader =
+          Boolean(config.leaderModel) ||
+          Boolean(config.leaderChoices?.length);
+        const canCreate =
+          Boolean(daemon) &&
+          !masterThreadId &&
+          config.adapter === "t3" &&
+          (advertised.length > 0 || explicitLeader);
+        const canCreateReason = masterThreadId
+          ? `master thread is already bound: ${masterThreadId}`
+          : !daemon
+            ? "daemon is not running"
+            : config.adapter !== "t3"
+              ? "master creation requires the t3 adapter; run foreman init --adapter t3"
+              : advertised.length === 0 && !explicitLeader
+                ? "T3 advertises no provider/model; start T3 and enable a provider, then run foreman doctor"
+                : null;
         let t3 = {
           configured: config.adapter === "t3",
           bin: config.t3Bin || null,
@@ -500,10 +627,8 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
             },
             defaults,
             t3,
-            canCreate:
-              Boolean(daemon) &&
-              !masterThreadId &&
-              config.adapter === "t3",
+            canCreate,
+            canCreateReason,
           },
         });
         return;
@@ -747,6 +872,24 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           projectPath: body.projectPath,
         });
         const projectPath = resolvedProject.projectPath;
+        const idempotencyKey = body.idempotencyKey
+          ? String(body.idempotencyKey).trim().slice(0, 200) || null
+          : null;
+        if (idempotencyKey) {
+          const existing = findTaskByIdempotencyKey(
+            db,
+            resolvedProject.projectKey,
+            idempotencyKey,
+          );
+          if (existing) {
+            appendEvent(db, existing.id, "idempotent_replay", {
+              projectKey: resolvedProject.projectKey,
+              idempotencyKey,
+            });
+            json(res, 200, { ok: true, task: existing, deduplicated: true });
+            return;
+          }
+        }
         const adapter = String(
           body.adapter || resolvedProject.adapter || config.adapter,
         );
@@ -823,7 +966,9 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
         if (adapter === "t3" && plan.model && !targetPlan.validation.ok) {
           throw httpError(400, targetPlan.validation.errors.join("; "));
         }
+        const draftId = newId("tsk");
         const task = addTask(db, {
+          id: draftId,
           title,
           brief,
           priority: Number(body.priority) || 50,
@@ -831,6 +976,7 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           projectPath,
           projectKey: resolvedProject.projectKey,
           projectId: resolvedProject.project?.id ?? null,
+          idempotencyKey,
           workerId,
           masterThreadId,
           provider: taskProvider,
@@ -843,7 +989,12 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           artifactContains,
           requireDiff,
         });
-        json(res, 201, { ok: true, task });
+        const deduplicated = Boolean(idempotencyKey && task.id !== draftId);
+        json(res, deduplicated ? 200 : 201, {
+          ok: true,
+          task,
+          deduplicated,
+        });
         return;
       }
 
@@ -906,7 +1057,7 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
             if (!primary || !getMasterFc(db, primary)) {
               setMeta(db, "master_thread_id", masterThreadId);
             }
-          } else {
+          } else if (config.leaderMode !== "rule") {
             leaderOverride = getMasterFc(db, masterThreadId);
           }
         }

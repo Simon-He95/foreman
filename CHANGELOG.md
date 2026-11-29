@@ -6,12 +6,56 @@ All notable changes to Foreman are documented here. The format follows
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [1.6.0] - 2026-11-29
+
+### Added
+
+- Task creation is idempotent via `--idempotency-key` and
+  `idempotencyKey` on `POST /api/tasks`; duplicate submissions return the
+  existing task instead of enqueueing a second worker.
+- `/api/health` now includes the package/schema version, master binding, and
+  readiness fields.
+- `/api/metrics` exposes Prometheus-compatible `foreman_*` gauges and counters
+  for task counts, worker health, idempotent replays, retries, contract
+  failures, missing threads, queue/running age, uptime, and build identity.
+- `foreman doctor --json` provides a machine-readable, secret-free diagnostic
+  summary for support and CI.
+- `docs/verification.md` records the automated/CI/real-T3 coverage matrix and
+  explicit platform limits.
+- CI now includes a Windows backend/CLI smoke job; the full POSIX-shell worker
+  suite remains macOS/Linux.
+- `npm run demo:resilience` proves idempotent intake, contract rejection, and
+  restart recovery without requiring T3 or credentials.
+
 ### Fixed
 
-- `dima` leader turns now run with `--permission read-only` and explicitly
-  forbid tool use. A model that tried `exec` could otherwise hit an
-  interactive approval prompt in a non-interactive session, exit 3, and force
-  the rule-report fallback.
+- Minimum runtime is now Node.js **22.13**, the first release where
+  `node:sqlite` is available without an experimental flag.
+- Invalid adapters and leader modes now fail at config load instead of starting
+  a control plane with silently degraded behavior.
+- `foreman doctor` scopes T3/provider checks to the configured adapter and
+  leader mode, and reports optional failures as warnings rather than fatal
+  errors. Mock-mode first runs no longer fail because T3 is absent.
+- Database migrations take a timestamped backup before upgrading an existing
+  ledger and refuse to open a database written by a newer Foreman build.
+- `foreman master test` waits for the T3 send and exits nonzero when delivery
+  fails; notification failures are reported instead of silently queued.
+- `foreman status` no longer creates a fresh `.foreman` ledger in an
+  unconfigured directory; it explains how to initialize or pass `--cwd`.
+- `foreman init --register` now uses an existing config instead of failing with
+  "already exists".
+- `foreman master create` uses the same creation path as the server, including
+  the `t3` adapter/catalog preflight, binding checks, and project selection.
+- The Foreman ACP provider honors `FOREMAN_CONFIG` and resolves a relative
+  `dataDir`/access-token path against that config file, so a T3 `foreman`
+  provider can target a project other than the package root.
+
+## [1.5.4] - 2026-11-27
+
+### Fixed
+
 - `foreman init --help` and `foreman up --help` now print usage without
   creating a config, data directory, or control-plane process.
 - Added `--cwd` for `init` and `up` so a target repository can be configured
@@ -24,6 +68,15 @@ All notable changes to Foreman are documented here. The format follows
   offers numbered provider/model selection in the interactive wizard, prints
   copyable override commands, defaults the project to the current directory,
   and registers the Foreman provider automatically (`--no-register` opts out).
+
+## [1.5.2] - 2026-11-27
+
+### Fixed
+
+- `dima` leader turns now run with `--permission read-only` and explicitly
+  forbid tool use. A model that tried `exec` could otherwise hit an
+  interactive approval prompt in a non-interactive session, exit 3, and force
+  the rule-report fallback.
 
 ## [1.5.1] - 2026-11-26
 

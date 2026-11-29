@@ -64,7 +64,7 @@ import {
   resolveTargetPlan,
   validateModelTarget,
 } from "../src/model-catalog.mjs";
-import { notifyMaster } from "../src/notifier.mjs";
+import { notifyMaster, notifyMasterAsync } from "../src/notifier.mjs";
 import { reconcileT3Threads } from "../src/reconcile.mjs";
 import { resolveProjectPath, validateArtifactPath } from "../src/projects.mjs";
 import { ensureDefaultProject, resolveTaskProject } from "../src/registry.mjs";
@@ -1476,6 +1476,117 @@ test("foreman init refuses an unavailable explicit T3 target", () => {
   }
 });
 
+test("init --register reuses an existing config and registers the provider", () => {
+  const dir = tempDir();
+  const home = path.join(dir, "t3-home");
+  const target = path.join(dir, "repo");
+  fs.mkdirSync(target);
+  fs.writeFileSync(
+    path.join(target, "foreman.config.json"),
+    JSON.stringify({ adapter: "t3" }),
+  );
+  try {
+    const output = execFileSync(
+      process.execPath,
+      [
+        path.join(ROOT, "src", "cli.mjs"),
+        "init",
+        "--register",
+        "--cwd",
+        target,
+      ],
+      {
+        cwd: dir,
+        env: { ...process.env, T3CODE_HOME: home },
+        encoding: "utf8",
+      },
+    );
+    assert.match(output, /Foreman provider registered/);
+    const settings = JSON.parse(
+      fs.readFileSync(path.join(home, "userdata", "settings.json"), "utf8"),
+    );
+    assert.equal(settings.providerInstances.foreman.enabled, true);
+    assert.equal(
+      JSON.parse(fs.readFileSync(path.join(target, "foreman.config.json"), "utf8"))
+        .adapter,
+      "t3",
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI status refuses an unconfigured directory without creating a ledger", () => {
+  const dir = tempDir();
+  try {
+    assert.throws(
+      () =>
+        execFileSync(
+          process.execPath,
+          [path.join(ROOT, "src", "cli.mjs"), "status"],
+          { cwd: dir, stdio: "pipe" },
+        ),
+      /no foreman config/,
+    );
+    assert.equal(fs.existsSync(path.join(dir, ".foreman")), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI add accepts an idempotency key without duplicating", () => {
+  const dir = tempDir();
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        path.join(ROOT, "src", "cli.mjs"),
+        "init",
+        "--yes",
+        "--adapter",
+        "mock",
+        "--project",
+        ".",
+        "--data-dir",
+        "data",
+        "--port",
+        "3996",
+      ],
+      { cwd: dir, stdio: "pipe" },
+    );
+    const args = [
+      path.join(ROOT, "src", "cli.mjs"),
+      "add",
+      "cli idempotent task",
+      "--brief",
+      "must not duplicate",
+      "--adapter",
+      "mock",
+      "--idempotency-key",
+      "cli-idempotency-key",
+    ];
+    const first = execFileSync(process.execPath, args, {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    const second = execFileSync(process.execPath, args, {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    const firstId = first.trim().split(/\s+/)[0];
+    const secondId = second.trim().split(/\s+/)[0];
+    assert.equal(secondId, firstId);
+    const db = openDb(path.join(dir, "data", "foreman.db"));
+    try {
+      assert.equal(counts(db).total, 1);
+    } finally {
+      db.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("--cwd initializes and reads a config in the target directory", () => {
   const dir = tempDir();
   const target = path.join(dir, "repo");
@@ -1933,6 +2044,57 @@ test("master session creation binds one T3 thread and stores its FC", async () =
     } else {
       process.env.FOREMAN_FAKE_T3_MASTER_STATE = previousStateFile;
     }
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("master creation refuses t3 when T3 advertises no provider or model", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, {
+    adapter: "t3",
+    leaderMode: "rule",
+    t3Bin: path.join(ROOT, "test", "fixtures", "fake-t3-master.mjs"),
+    t3Project: dir,
+    t3Home: path.join(dir, "empty-t3-home"),
+  });
+  const db = openDb(config.dbPath);
+  try {
+    await assert.rejects(
+      () => createMasterSession({ db, config }),
+      /no provider\/model is advertised by T3/,
+    );
+    assert.equal(getMeta(db, "master_thread_id"), null);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("rule leader ignores a stale master FC and does not call dim", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, {
+    leaderMode: "rule",
+    dimBin: path.join(dir, "must-not-run"),
+  });
+  const db = openDb(config.dbPath);
+  try {
+    setMasterFc(db, "mcp:stale", {
+      provider: "dim",
+      model: "stale-model",
+      effort: "high",
+    });
+    setMeta(db, "master_thread_id", "mcp:stale");
+    const leader = new Leader({ db, config, logger: quiet });
+    const result = await leader.turn({
+      message: "现在什么情况？",
+      trigger: "user",
+      masterThreadId: "mcp:stale",
+      leader: null,
+    });
+    assert.equal(result.fallback, false);
+    assert.match(result.reply, /没有任何任务|没有任务|queued|running|blocked|done/i);
+  } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -2643,6 +2805,66 @@ test("automatic leader turns cannot cancel or retry", async () => {
   }
 });
 
+test("config rejects unknown adapters and leader modes", () => {
+  const dir = tempDir();
+  try {
+    assert.throws(
+      () =>
+        loadConfig({
+          cwd: dir,
+          ignoreConfigFile: true,
+          adapter: "bogus",
+          dataDir: path.join(dir, "data"),
+        }),
+      /unknown adapter: bogus/,
+    );
+    assert.throws(
+      () =>
+        loadConfig({
+          cwd: dir,
+          ignoreConfigFile: true,
+          leaderMode: "bogus",
+          dataDir: path.join(dir, "data"),
+        }),
+      /unknown leader mode: bogus/,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("health reports not ready when the t3 adapter is unavailable", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, {
+    adapter: "t3",
+    port: 0,
+    host: "127.0.0.1",
+    authToken: "test-token-health-1234",
+  });
+  const db = openDb(config.dbPath);
+  const server = await startServer({
+    db,
+    config,
+    daemon: null,
+    leader: null,
+    logger: quiet,
+  });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.port}/api/health`, {
+      headers: { authorization: `Bearer ${config.authToken}` },
+    });
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.adapterHealth.ok, false);
+    assert.match(body.adapterHealth.detail, /daemon is not running/);
+  } finally {
+    await server.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("HTTP API requires a token and enforces project roots", async () => {
   const dir = tempDir();
   const outside = tempDir();
@@ -2670,6 +2892,24 @@ test("HTTP API requires a token and enforces project roots", async () => {
     const body = await state.json();
     assert.equal(body.auth.required, true);
     assert.ok(body.projects.some((project) => project.name === "default"));
+
+    const health = await fetch(`${base}/api/health`, { headers: auth });
+    assert.equal(health.status, 200);
+    const healthBody = await health.json();
+    assert.ok(healthBody.version);
+    assert.ok(healthBody.schemaVersion > 0);
+    assert.equal(healthBody.ok, true);
+
+    const metrics = await fetch(`${base}/api/metrics`, { headers: auth });
+    assert.equal(metrics.status, 200);
+    assert.match(metrics.headers.get("content-type"), /text\/plain/);
+    const metricText = await metrics.text();
+    assert.match(metricText, /foreman_up 1/);
+    assert.match(metricText, /foreman_tasks_total/);
+    assert.match(metricText, /foreman_info\{version="/);
+    assert.match(metricText, /foreman_idempotent_replays_total/);
+    assert.match(metricText, /foreman_contract_failures_total/);
+    assert.match(metricText, /foreman_oldest_queued_seconds/);
 
     const cached = await fetch(`${base}/api/state`, {
       headers: { ...auth, "if-none-match": etag },
@@ -2729,6 +2969,47 @@ test("HTTP API requires a token and enforces project roots", async () => {
     const byNameBody = await byName.json();
     assert.ok(byNameBody.task.project_id);
 
+    const idempotencyBody = {
+      title: "idempotent-http-task",
+      projectPath: dir,
+      idempotencyKey: "http-idempotency-key",
+    };
+    const firstIdempotent = await fetch(`${base}/api/tasks`, {
+      method: "POST",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify(idempotencyBody),
+    });
+    assert.equal(firstIdempotent.status, 201);
+    const firstIdempotentBody = await firstIdempotent.json();
+    assert.equal(firstIdempotentBody.deduplicated, false);
+
+    const secondIdempotent = await fetch(`${base}/api/tasks`, {
+      method: "POST",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify(idempotencyBody),
+    });
+    assert.equal(secondIdempotent.status, 200);
+    const secondIdempotentBody = await secondIdempotent.json();
+    assert.equal(secondIdempotentBody.deduplicated, true);
+    assert.equal(secondIdempotentBody.task.id, firstIdempotentBody.task.id);
+    const stateAfterIdempotency = await fetch(`${base}/api/state`, {
+      headers: auth,
+    });
+    const stateAfterIdempotencyBody = await stateAfterIdempotency.json();
+    assert.equal(
+      stateAfterIdempotencyBody.tasks.filter(
+        (task) => task.title === "idempotent-http-task",
+      ).length,
+      1,
+    );
+    const metricsAfterIdempotency = await fetch(`${base}/api/metrics`, {
+      headers: auth,
+    });
+    assert.match(
+      await metricsAfterIdempotency.text(),
+      /foreman_idempotent_replays_total 1/,
+    );
+
     const inside = await fetch(`${base}/api/tasks`, {
       method: "POST",
       headers: { ...auth, "content-type": "application/json" },
@@ -2774,7 +3055,22 @@ test("HTTP API requires a token and enforces project roots", async () => {
 
 test("Foreman ACP provider forwards prompts to /api/ask", async () => {
   let received = null;
+  let receivedAuth = null;
   let askCount = 0;
+  const acpDir = tempDir();
+  const acpData = path.join(acpDir, "data");
+  fs.mkdirSync(acpData, { recursive: true });
+  fs.writeFileSync(path.join(acpData, "access-token"), "smoke-token\n");
+  const acpConfig = path.join(acpDir, "foreman.config.json");
+  fs.writeFileSync(
+    acpConfig,
+    JSON.stringify({
+      dataDir: "./data",
+      port: 1,
+      leaderMode: "rule",
+      leaderChoices: [{ provider: "smoke", model: "smoke-model" }],
+    }),
+  );
   const server = http.createServer((req, res) => {
     if (req.method !== "POST" || req.url !== "/api/ask") {
       res.writeHead(404);
@@ -2788,6 +3084,7 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
     req.on("end", () => {
       askCount += 1;
       received = JSON.parse(body);
+      receivedAuth = req.headers.authorization || null;
       const payload = JSON.stringify({
         ok: true,
         reply: ["FOREMAN_ACP_TEST", "FOREMAN_ACP_SECOND", "FOREMAN_ACP_THIRD"][
@@ -2808,6 +3105,7 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
       cwd: ROOT,
       env: {
         ...process.env,
+        FOREMAN_CONFIG: acpConfig,
         FOREMAN_CONTROL_URL: `http://127.0.0.1:${port}`,
       },
       stdio: ["pipe", "pipe", "pipe"],
@@ -2980,9 +3278,11 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
     assert.deepEqual(result.find((message) => message.id === 7).result, {
       stopReason: "end_turn",
     });
+    assert.equal(receivedAuth, "Bearer smoke-token");
   } finally {
     child.kill();
     await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(acpDir, { recursive: true, force: true });
   }
 });
 
@@ -3024,6 +3324,29 @@ test("notifyMaster pushes to the bound T3 master thread", async () => {
     assert.deepEqual(routed.slice(0, 3), ["thread", "send", "mcp:other-master"]);
     db.close();
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("notifyMasterAsync reports a failed T3 send", async () => {
+  const dir = tempDir();
+  const script = path.join(dir, "fake-t3-fail.sh");
+  fs.writeFileSync(
+    script,
+    `#!/bin/sh\nprintf '%s\\n' 'transport down' >&2\nexit 7\n`,
+    { mode: 0o755 },
+  );
+  const config = testConfig(dir, { t3Bin: script });
+  const db = openDb(config.dbPath);
+  try {
+    setMeta(db, "master_thread_id", "mcp:test-master");
+    const result = await notifyMasterAsync(db, config, "hello");
+    assert.equal(result.ok, false);
+    assert.equal(result.threadId, "mcp:test-master");
+    assert.match(result.error, /exit 7/);
+    assert.match(result.error, /transport down/);
+  } finally {
+    db.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -3648,6 +3971,37 @@ test("schema version is recorded and migrations are idempotent", () => {
     assert.equal(getTask(reopened, "tsk_missing"), null);
     const rows = reopened.prepare("SELECT title FROM tasks").all();
     assert.ok(rows.some((row) => row.title === "schema survival"));
+  } finally {
+    reopened.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("openDb refuses a schema newer than this build", () => {
+  const dir = tempDir();
+  const file = path.join(dir, "newer.db");
+  const db = openDb(file);
+  db.exec("PRAGMA user_version = 999");
+  db.close();
+  assert.throws(
+    () => openDb(file),
+    /database schema 999 is newer than this Foreman build/,
+  );
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("openDb backs up an existing ledger before migrating", () => {
+  const dir = tempDir();
+  const file = path.join(dir, "ledger.db");
+  const db = openDb(file);
+  db.exec("PRAGMA user_version = 5");
+  db.close();
+  const reopened = openDb(file);
+  try {
+    assert.equal(schemaVersion(reopened), SCHEMA_VERSION);
+    assert.ok(
+      fs.readdirSync(dir).some((name) => /^ledger\.db\.pre-v\d+-/.test(name)),
+    );
   } finally {
     reopened.close();
     fs.rmSync(dir, { recursive: true, force: true });

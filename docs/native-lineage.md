@@ -49,7 +49,7 @@ The master reply says that the fallback happened.
 ## Verification
 
 ```bash
-node src/cli.mjs status
+foreman status
 ```
 
 The task's `thread_id` will look like a normal T3 id (`mcp:...`) for a

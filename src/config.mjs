@@ -367,6 +367,18 @@ export function loadConfig(overrides = {}) {
       `unknown execution mode: ${config.executionMode} (use local or worker)`,
     );
   }
+  if (!["mock", "t3"].includes(config.adapter)) {
+    throw new Error(`unknown adapter: ${config.adapter} (use mock or t3)`);
+  }
+  if (
+    !["rule", "claude", "codex", "dim", "dima", "t3"].includes(
+      config.leaderMode,
+    )
+  ) {
+    throw new Error(
+      `unknown leader mode: ${config.leaderMode} (use rule, claude, codex, dim, dima, or t3)`,
+    );
+  }
 
   return config;
 }

@@ -1,14 +1,17 @@
 # Configuration
 
 Foreman reads `foreman.config.json` from the current directory, then applies
-environment variables and CLI flags.
+environment variables and CLI flags. Set `FOREMAN_CONFIG` to an absolute config
+path when a T3 `foreman` provider must target a project other than the package
+root; the ACP wrapper also resolves a relative `dataDir` against that config
+file's directory.
 
 Start with:
 
 ```bash
 cp foreman.config.example.json foreman.config.json
 # or
-node src/cli.mjs init
+foreman init
 ```
 
 ## Core
@@ -167,10 +170,10 @@ The active notification target is stored in the Foreman DB (`meta.master_thread_
 not in `foreman.config.json`.
 
 ```bash
-node src/cli.mjs master create --title "Foreman 主控"
-node src/cli.mjs master show
-node src/cli.mjs master set <thread-id>
-node src/cli.mjs master test
+foreman master create --title "Foreman 主控"
+foreman master show
+foreman master set <thread-id>
+foreman master test
 ```
 
 `master create` uses `t3Project`, provider `foreman`, the default FC model
@@ -191,7 +194,7 @@ catalog or registration.
 ## Task-level flags
 
 ```bash
-node src/cli.mjs add "fix login" \
+foreman add "fix login" \
   --brief "reproduce and fix the flaky login test" \
   --model dimcode-api-oauth/gpt-6.2-astra \
   --effort max \
@@ -208,7 +211,7 @@ In `worker` mode the daemon only schedules. A worker connects to the control
 plane and claims tasks:
 
 ```bash
-node src/cli.mjs worker \
+foreman worker \
   --control http://control-host:3777 \
   --worker-id box-1 \
   --worker-capacity 2 \

@@ -196,6 +196,15 @@ const nextVersion = JSON.parse(
 ).version;
 if (nextVersion === current) fail("bumpp did not change the version");
 console.log(`\nrelease: version ${current} -> ${nextVersion}`);
+const releaseCheck = run("npm", ["run", "verify-release"], {
+  capture: true,
+  allowFail: true,
+});
+if (releaseCheck.status !== 0) {
+  fail(
+    `add a "## [${nextVersion}]" section to CHANGELOG.md before releasing (${String(releaseCheck.stdout || releaseCheck.stderr || "").trim()})`,
+  );
+}
 
 const explicitOtp = value("--otp") || process.env.NPM_OTP || null;
 const authMode = value("--auth") || (explicitOtp ? "otp" : "web");

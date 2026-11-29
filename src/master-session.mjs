@@ -8,6 +8,7 @@ import {
   setMeta,
 } from "./db.mjs";
 import {
+  advertisedModelChoices,
   leaderProviderSummary,
   normalizeLeaderOverride,
 } from "./leader-options.mjs";
@@ -85,6 +86,25 @@ export async function createMasterSession({
   const bound = getMeta(db, "master_thread_id");
   if (bound) {
     const error = new Error(`master thread is already bound: ${bound}`);
+    error.status = 409;
+    throw error;
+  }
+  if (config.adapter !== "t3") {
+    const error = new Error(
+      "creating a master requires the t3 adapter; configure T3 first or run foreman init --adapter t3",
+    );
+    error.status = 409;
+    throw error;
+  }
+  const advertised = advertisedModelChoices(config);
+  const explicit =
+    Boolean(leader) ||
+    Boolean(config.leaderModel) ||
+    Boolean(config.leaderChoices?.length);
+  if (advertised.length === 0 && !explicit) {
+    const error = new Error(
+      "no provider/model is advertised by T3; start T3, enable a provider/model, then rerun foreman doctor (or pass --leader-provider/--leader-model explicitly)",
+    );
     error.status = 409;
     throw error;
   }

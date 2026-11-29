@@ -17,7 +17,7 @@ text; this page is the reference.
 | `foreman models [--json]` | Show tier targets, catalog provenance, and discovered provider/model choices. |
 | `foreman project list/add/set/enable/disable` | Manage the project registry. |
 | `foreman worker ...` | Enroll, run, drain, resume, revoke, and install workers. |
-| `foreman doctor` | Check Node, T3, providers, DB, port, and auth. |
+| `foreman doctor [--json]` | Check Node, T3, providers, DB, port, and auth; JSON is safe for diagnostics. |
 | `foreman doctor --reconcile-threads [--yes]` | Maintainer check for T3 thread references; normally automatic in the daemon. |
 | `foreman update [--check]` | Compare the installed version with npm; never installs by itself. |
 | `foreman update --apply --yes` | Install a newer global npm package; refuses while tasks are active or from a source checkout. |
@@ -45,13 +45,20 @@ text; this page is the reference.
 --artifact path
 --artifact-contains text
 --require-diff
+--idempotency-key key
 ```
+
+`--idempotency-key` is scoped to the resolved project. Repeating the same
+project + key returns the existing task instead of creating a duplicate; this
+is also accepted as `idempotencyKey` by `POST /api/tasks`.
 
 ## Working directory
 
 `init` and `up` resolve the config, data directory, and default project from the
 current directory. `init` also registers the Foreman provider in T3 by default;
-use `--no-register` to skip that side effect. To operate on another directory without `cd`, pass `--cwd`:
+use `--no-register` to skip that side effect, or `foreman init --register` to
+retry registration against an existing config. To operate on another directory
+without `cd`, pass `--cwd`:
 
 ```bash
 foreman init --cwd /path/to/repo --yes --adapter t3 --leader rule
@@ -96,6 +103,22 @@ Flags override environment variables and `foreman.config.json`. The main set:
 
 Worker flags are documented in [Workers](workers.md); every config key and
 environment variable is in [Configuration](configuration.md).
+
+## Health and metrics
+
+```bash
+curl -s http://127.0.0.1:3777/api/health
+curl -s http://127.0.0.1:3777/api/metrics
+foreman doctor
+```
+
+`/api/health` reports version, schema version, uptime, adapter, leader mode,
+master binding, task counts, and readiness. It returns `503` with `ok:false`
+when the database cannot be read or the configured `t3` adapter is unreachable.
+`/api/metrics` exposes Prometheus-compatible `foreman_*` gauges and counters
+for task counts, workers, uptime, idempotent replays, retries, contract
+failures, missing threads, and queue/running age. Both endpoints follow the
+same token/auth rules as the rest of `/api`.
 
 ## Master session
 

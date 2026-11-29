@@ -17,14 +17,16 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const CONFIG_PATH = path.resolve(
+  process.env.FOREMAN_CONFIG || path.join(ROOT, "foreman.config.json"),
+);
+const CONFIG_DIR = path.dirname(CONFIG_PATH);
 const sessions = new Map();
 let buffer = "";
 
 function readConfig() {
   try {
-    return JSON.parse(
-      fs.readFileSync(path.join(ROOT, "foreman.config.json"), "utf8"),
-    );
+    return JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
   } catch {
     return {};
   }
@@ -49,7 +51,7 @@ let mcpSequence = 1;
 
 function readToken() {
   if (process.env.FOREMAN_TOKEN) return process.env.FOREMAN_TOKEN;
-  const dataDir = path.resolve(ROOT, config.dataDir || ".foreman");
+  const dataDir = path.resolve(CONFIG_DIR, config.dataDir || ".foreman");
   for (const file of [
     process.env.FOREMAN_TOKEN_FILE,
     path.join(dataDir, "access-token"),
@@ -101,7 +103,7 @@ function sendConfigUpdate(sessionId, session) {
   return configOptions;
 }
 
-function applyModelSelection(session, value) {
+function applyModelSelection(session, value, explicit = true) {
   const options = leaderOptions(session);
   const parsed = parseLeaderChoice(value, options.options);
   if (!parsed?.model) return false;
@@ -114,6 +116,7 @@ function applyModelSelection(session, value) {
     config,
     options.options,
   );
+  if (explicit) session.leaderExplicit = true;
   return true;
 }
 
@@ -127,8 +130,8 @@ function applyEffortSelection(session, value) {
   return true;
 }
 
-function sessionLeader(session, selectedModel = null) {
-  if (selectedModel) applyModelSelection(session, selectedModel);
+function sessionLeader(session, selectedModel = null, explicit = true) {
+  if (selectedModel) applyModelSelection(session, selectedModel, explicit);
   return leaderOptions(session).current;
 }
 
@@ -587,6 +590,11 @@ async function handle(message) {
       leader: stored
         ? normalizeLeaderOverride(stored, config)
         : { ...initialLeader },
+      leaderExplicit: Boolean(
+        stored &&
+          (stored.provider !== initialLeader.provider ||
+            stored.model !== initialLeader.model),
+      ),
     };
     sessions.set(sessionId, session);
     const selected =
@@ -594,7 +602,7 @@ async function handle(message) {
       params?.model ||
       params?.config?.model ||
       null;
-    if (selected) sessionLeader(session, selected);
+    if (selected) sessionLeader(session, selected, false);
     const { configOptions, models } = leaderOptions(session);
     reply(id, { sessionId, configOptions, models });
     return;
@@ -609,10 +617,15 @@ async function handle(message) {
       leader: stored
         ? normalizeLeaderOverride(stored, config)
         : { ...initialLeader },
+      leaderExplicit: Boolean(
+        stored &&
+          (stored.provider !== initialLeader.provider ||
+            stored.model !== initialLeader.model),
+      ),
     };
     sessions.set(sessionId, session);
     const selected = params?._meta?.selectedModel || null;
-    if (selected) sessionLeader(session, selected);
+    if (selected) sessionLeader(session, selected, false);
     const { configOptions, models } = leaderOptions(session);
     reply(id, { configOptions, models });
     return;
@@ -627,10 +640,15 @@ async function handle(message) {
       leader: stored
         ? normalizeLeaderOverride(stored, config)
         : { ...initialLeader },
+      leaderExplicit: Boolean(
+        stored &&
+          (stored.provider !== initialLeader.provider ||
+            stored.model !== initialLeader.model),
+      ),
     };
     sessions.set(sessionId, session);
     const selected = params?._meta?.selectedModel || null;
-    if (selected) sessionLeader(session, selected);
+    if (selected) sessionLeader(session, selected, false);
     const { configOptions, models } = leaderOptions(session);
     reply(id, { configOptions, models });
     return;
@@ -685,14 +703,18 @@ async function handle(message) {
     }
     try {
       const currentLeader = leaderOptions(session).current;
+      const useLeader =
+        config.leaderMode !== "rule" || session.leaderExplicit === true;
       const result = await askForeman(request, {
         delegateTasks: Boolean(mcpEndpoint),
         masterProject: session?.cwd || null,
-        leader: {
-          provider: currentLeader.provider,
-          model: currentLeader.model,
-          effort: currentLeader.effort,
-        },
+        leader: useLeader
+          ? {
+              provider: currentLeader.provider,
+              model: currentLeader.model,
+              effort: currentLeader.effort,
+            }
+          : null,
       });
       const delegated = await delegatePendingTasks(result.applied, session);
       let answer = result.reply;

@@ -921,6 +921,7 @@
       taskFilter: "",
       setupLoaded: false,
       setupBusy: false,
+      addKey: null,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -1263,7 +1264,8 @@
           ? `已绑定 ${shortId(setup.master.threadId)}。`
           : setup.canCreate
             ? "尚未绑定。创建后它会成为唯一入口。"
-            : "当前模式不能直接创建；请用 foreman master create，或先启动 T3/control plane。";
+            : setup.canCreateReason ||
+              "当前模式不能直接创建；请用 foreman master create，或先启动 T3/control plane。";
         $("create-master").disabled = !setup.canCreate;
         $("create-master").textContent = setup.canCreate ? "创建并绑定主会话" : "需要手动创建";
         state.setupLoaded = true;
@@ -2071,16 +2073,29 @@
     });
 
     $("toggle-add").addEventListener("click", () => {
-      $("add-form").classList.toggle("hidden");
-      if (!$("add-form").classList.contains("hidden")) $("t-title").focus();
+      const form = $("add-form");
+      const wasHidden = form.classList.contains("hidden");
+      form.classList.toggle("hidden");
+      if (wasHidden) {
+        state.addKey =
+          globalThis.crypto?.randomUUID?.() ||
+          `ui-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        $("t-title").focus();
+      }
     });
 
     $("add-form").addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (!state.addKey) {
+        state.addKey =
+          globalThis.crypto?.randomUUID?.() ||
+          `ui-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      }
       const payload = {
         title: $("t-title").value.trim(),
         brief: $("t-brief").value.trim() || $("t-title").value.trim(),
         priority: Number($("t-priority").value) || 50,
+        idempotencyKey: state.addKey,
       };
       const adapter = $("t-adapter").value;
       if (adapter) payload.adapter = adapter;
@@ -2116,6 +2131,7 @@
       $("t-provider").value = "";
       $("t-token").value = "";
       $("t-artifact").value = "";
+      state.addKey = null;
       $("add-form").classList.add("hidden");
       refresh();
     });
