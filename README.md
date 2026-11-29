@@ -10,7 +10,7 @@
 [![npm](https://img.shields.io/npm/v/foreman-ops.svg)](https://www.npmjs.com/package/foreman-ops)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.13-339933.svg)](package.json)
-[![Status: 1.5](https://img.shields.io/badge/status-1.5-2f6b4f.svg)](#status)
+[![Status: 1.6](https://img.shields.io/badge/status-1.6-2f6b4f.svg)](#status)
 
 You talk to one Foreman session. It dispatches work to as many worker threads
 as the task needs, watches the whole history, receives every completion, and
@@ -118,8 +118,10 @@ not have to manage the thread list.
 6. **T3 lineage is optional.** It is a debugging view, not the one-session UX.
 
 This is why Foreman is neither “another orchestration layer” nor a T3 replacement. It is
-the missing **one-session operations layer** between a person and an agent fleet. Full
-rationale, module map, and non-goals: [DESIGN.md](DESIGN.md).
+the missing **one-session operations layer** between a person and an agent fleet. The
+one-page positioning and the three operational promises are in
+[docs/why-foreman.md](docs/why-foreman.md); full rationale, module map, and non-goals:
+[DESIGN.md](DESIGN.md).
 
 ### Why one session
 
@@ -457,7 +459,7 @@ See [SECURITY.md](SECURITY.md) and [docs/security.md](docs/security.md).
 
 ## Status
 
-Foreman is **1.5.x**. The ledger, leases, retries, completion contracts, mock
+Foreman is **1.6.x**. The ledger, leases, retries, completion contracts, mock
 adapter, T3 adapter, dashboard, worker mode, native lineage path, schema
 migrations, Linux/macOS CI, and a Windows smoke job are implemented and covered
 by the test suite (`npm test`). The real T3 + DimAgent path was exercised

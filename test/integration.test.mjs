@@ -2907,6 +2907,9 @@ test("HTTP API requires a token and enforces project roots", async () => {
     assert.match(metricText, /foreman_up 1/);
     assert.match(metricText, /foreman_tasks_total/);
     assert.match(metricText, /foreman_info\{version="/);
+    assert.match(metricText, /foreman_idempotent_replays_total/);
+    assert.match(metricText, /foreman_contract_failures_total/);
+    assert.match(metricText, /foreman_oldest_queued_seconds/);
 
     const cached = await fetch(`${base}/api/state`, {
       headers: { ...auth, "if-none-match": etag },
@@ -2998,6 +3001,13 @@ test("HTTP API requires a token and enforces project roots", async () => {
         (task) => task.title === "idempotent-http-task",
       ).length,
       1,
+    );
+    const metricsAfterIdempotency = await fetch(`${base}/api/metrics`, {
+      headers: auth,
+    });
+    assert.match(
+      await metricsAfterIdempotency.text(),
+      /foreman_idempotent_replays_total 1/,
     );
 
     const inside = await fetch(`${base}/api/tasks`, {

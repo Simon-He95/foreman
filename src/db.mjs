@@ -592,7 +592,13 @@ export function addTask(db, input) {
     null;
   if (idempotencyKey) {
     const existing = findTaskByIdempotencyKey(db, projectKey, idempotencyKey);
-    if (existing) return existing;
+    if (existing) {
+      appendEvent(db, existing.id, "idempotent_replay", {
+        projectKey,
+        idempotencyKey,
+      });
+      return existing;
+    }
   }
   const id = input.id || newId("tsk");
   const ts = now();
@@ -649,7 +655,13 @@ export function addTask(db, input) {
       )
     ) {
       const existing = findTaskByIdempotencyKey(db, projectKey, idempotencyKey);
-      if (existing) return existing;
+      if (existing) {
+        appendEvent(db, existing.id, "idempotent_replay", {
+          projectKey,
+          idempotencyKey,
+        });
+        return existing;
+      }
     }
     throw error;
   }

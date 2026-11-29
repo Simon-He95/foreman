@@ -6,6 +6,10 @@ All notable changes to Foreman are documented here. The format follows
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [1.6.0] - 2026-11-29
+
 ### Added
 
 - Task creation is idempotent via `--idempotency-key` and
@@ -13,14 +17,17 @@ All notable changes to Foreman are documented here. The format follows
   existing task instead of enqueueing a second worker.
 - `/api/health` now includes the package/schema version, master binding, and
   readiness fields.
-- `/api/metrics` exposes Prometheus-compatible `foreman_*` gauges for task
-  counts, workers, uptime, and build identity.
+- `/api/metrics` exposes Prometheus-compatible `foreman_*` gauges and counters
+  for task counts, worker health, idempotent replays, retries, contract
+  failures, missing threads, queue/running age, uptime, and build identity.
 - `foreman doctor --json` provides a machine-readable, secret-free diagnostic
   summary for support and CI.
 - `docs/verification.md` records the automated/CI/real-T3 coverage matrix and
   explicit platform limits.
 - CI now includes a Windows backend/CLI smoke job; the full POSIX-shell worker
   suite remains macOS/Linux.
+- `npm run demo:resilience` proves idempotent intake, contract rejection, and
+  restart recovery without requiring T3 or credentials.
 
 ### Fixed
 

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { ensureAuthToken, hashToken, isLoopbackHost, tokenFromRequest, tokenMatches } from "./auth.mjs";
 import {
   addTask,
+  appendEvent,
   counts,
   dashboardTasks,
   getMasterFc,
@@ -492,6 +493,28 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
       if (req.method === "GET" && pathname === "/api/metrics") {
         const taskCounts = counts(db);
         const workers = workerSnapshot(db);
+        const eventCounts = Object.fromEntries(
+          db
+            .prepare(
+              "SELECT type, COUNT(*) AS count FROM events WHERE type IN ('retry', 'manual_retry', 'contract_failed', 'idempotent_replay', 'thread_missing') GROUP BY type",
+            )
+            .all()
+            .map((row) => [row.type, Number(row.count) || 0]),
+        );
+        const ages = db
+          .prepare(
+            `SELECT
+               (SELECT MIN(created_at) FROM tasks WHERE status = 'queued') AS oldest_queued,
+               (SELECT MIN(COALESCE(started_at, created_at)) FROM tasks WHERE status = 'running') AS oldest_running`,
+          )
+          .get();
+        const nowMs = Date.now();
+        const oldestQueuedSeconds = ages?.oldest_queued
+          ? Math.max(0, Math.floor((nowMs - ages.oldest_queued) / 1000))
+          : 0;
+        const oldestRunningSeconds = ages?.oldest_running
+          ? Math.max(0, Math.floor((nowMs - ages.oldest_running) / 1000))
+          : 0;
         const metricLines = [
           "# HELP foreman_up Foreman control plane liveness.",
           "# TYPE foreman_up gauge",
@@ -507,6 +530,24 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           "# HELP foreman_tasks_total Current tasks across all statuses.",
           "# TYPE foreman_tasks_total gauge",
           `foreman_tasks_total ${taskCounts.total || 0}`,
+          "# HELP foreman_retries_total Automatic and manually requested retries.",
+          "# TYPE foreman_retries_total counter",
+          `foreman_retries_total ${(eventCounts.retry || 0) + (eventCounts.manual_retry || 0)}`,
+          "# HELP foreman_contract_failures_total Completion contracts that rejected a worker done.",
+          "# TYPE foreman_contract_failures_total counter",
+          `foreman_contract_failures_total ${eventCounts.contract_failed || 0}`,
+          "# HELP foreman_idempotent_replays_total Duplicate task submissions returned the existing task.",
+          "# TYPE foreman_idempotent_replays_total counter",
+          `foreman_idempotent_replays_total ${eventCounts.idempotent_replay || 0}`,
+          "# HELP foreman_thread_missing_total Worker threads that disappeared and were reconciled.",
+          "# TYPE foreman_thread_missing_total counter",
+          `foreman_thread_missing_total ${eventCounts.thread_missing || 0}`,
+          "# HELP foreman_oldest_queued_seconds Age of the oldest queued task.",
+          "# TYPE foreman_oldest_queued_seconds gauge",
+          `foreman_oldest_queued_seconds ${oldestQueuedSeconds}`,
+          "# HELP foreman_oldest_running_seconds Age of the oldest running task.",
+          "# TYPE foreman_oldest_running_seconds gauge",
+          `foreman_oldest_running_seconds ${oldestRunningSeconds}`,
           "# HELP foreman_workers Registered workers.",
           "# TYPE foreman_workers gauge",
           `foreman_workers ${workers.length}`,
@@ -841,6 +882,10 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
             idempotencyKey,
           );
           if (existing) {
+            appendEvent(db, existing.id, "idempotent_replay", {
+              projectKey: resolvedProject.projectKey,
+              idempotencyKey,
+            });
             json(res, 200, { ok: true, task: existing, deduplicated: true });
             return;
           }

@@ -115,8 +115,10 @@ foreman doctor
 `/api/health` reports version, schema version, uptime, adapter, leader mode,
 master binding, task counts, and readiness. It returns `503` with `ok:false`
 when the database cannot be read or the configured `t3` adapter is unreachable.
-`/api/metrics` exposes Prometheus-compatible `foreman_*` gauges. Both endpoints
-follow the same token/auth rules as the rest of `/api`.
+`/api/metrics` exposes Prometheus-compatible `foreman_*` gauges and counters
+for task counts, workers, uptime, idempotent replays, retries, contract
+failures, missing threads, and queue/running age. Both endpoints follow the
+same token/auth rules as the rest of `/api`.
 
 ## Master session
 

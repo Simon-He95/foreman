@@ -11,6 +11,7 @@ Run from a source checkout:
 ```bash
 npm test
 npm run test:cross-platform
+npm run demo:resilience
 npm run verify-release
 npm pack --dry-run
 npm audit --omit=dev
@@ -24,11 +25,16 @@ npm audit --omit=dev
 | Task lifecycle | enqueue, claim, lease/heartbeat, retry, cancel, resume, completion contracts, lost-thread reconciliation |
 | HTTP API | auth, Host/Origin checks, body limits, project roots, task actions, `/api/state`, `/api/setup` |
 | Idempotency | DB-level duplicate, HTTP first/duplicate response, CLI `add --idempotency-key`, dashboard-generated key |
-| Observability | `/api/health` readiness, `/api/metrics`, `doctor --json` shape and optional checks |
+| Observability | `/api/health` readiness, `/api/metrics` counters/latencies, `doctor --json` shape and optional checks |
 | Master behavior | cross-master concurrent turns, stale-FC handling under `leaderMode: rule`, no-catalog rejection, T3 session reuse |
 | Notifications | synchronous delivery success/failure and fire-and-forget routing |
 | Workers | same-host claim/complete, restart reattach, worker project filters, contract evidence |
 | Safety | config rejection, artifact path escape, stale attempt fencing, migration backup, unconfigured `status` refusal |
+
+`npm run demo:resilience` is the deterministic 90-second proof of the
+operator promises: duplicate intake, contract rejection, and control-plane
+restart recovery. It uses the mock adapter, so it is safe in CI and does not
+need T3 or credentials.
 
 `test/cross-platform.test.mjs` deliberately avoids POSIX shell scripts. It
 covers config loading, SQLite, idempotency, server startup, health, metrics, and

@@ -53,6 +53,7 @@
     "start": "node src/cli.mjs up",
     "daemon": "node src/cli.mjs daemon",
     "demo": "node src/cli.mjs demo",
+    "demo:resilience": "node scripts/resilience-demo.mjs",
     "test": "node --test test/*.test.mjs",
     "test:cross-platform": "node --test test/cross-platform.test.mjs",
     "doctor": "node src/cli.mjs doctor",
