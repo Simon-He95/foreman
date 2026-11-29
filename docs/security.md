@@ -42,7 +42,7 @@ local SQLite. There is no telemetry. Model providers receive the prompts you
 delegate to them. Back up with:
 
 ```bash
-node src/cli.mjs backup --out foreman-backup.db
+foreman backup --out foreman-backup.db
 ```
 
 and prune with `foreman compact`.
@@ -54,4 +54,7 @@ and prune with `foreman compact`.
 shared or exposed installations, restrict the accepted FC providers/models to
 the `leaderChoices` list at the reverse proxy or add a dedicated allowlist; the
 T3 picker is a UI convenience, not an authorization boundary. `forceModel` and
-`forceProvider` currently apply to workers, not to the FC leader.
+`forceProvider` currently apply to workers, not to the FC leader. Treat the
+dashboard token as full control-plane admin, including the ability to choose an
+arbitrary FC model and spend model quota. If that is too broad, put the
+dashboard behind an upstream allowlist or do not share the token.

@@ -29,8 +29,6 @@ import {
   revokeWorkerToken,
   SCHEMA_VERSION,
   schemaVersion,
-  setMasterFc,
-  setMasterProject,
   setMeta,
   setWorkerStatus,
   setWorkerToken,
@@ -38,6 +36,7 @@ import {
   upsertWorker,
 } from "./db.mjs";
 import { Leader, LeaderLoop } from "./leader.mjs";
+import { createMasterSession } from "./master-session.mjs";
 import {
   assertT3ProviderId,
   mergeModelRoutes,
@@ -49,13 +48,14 @@ import {
 import {
   modelCatalogSnapshot,
   resolveTargetPlan,
+  validateModelTarget,
 } from "./model-catalog.mjs";
 import {
+  advertisedModelChoices,
   leaderProviderSummary,
-  normalizeLeaderOverride,
   t3CatalogSnapshot,
 } from "./leader-options.mjs";
-import { notifyMaster } from "./notifier.mjs";
+import { notifyMasterAsync } from "./notifier.mjs";
 import { checkForUpdate, currentVersion, updateSummary } from "./update.mjs";
 import { validateArtifactPath } from "./projects.mjs";
 import {
@@ -173,6 +173,20 @@ function overridesFromFlags(flags) {
 }
 
 function open(options = {}) {
+  const cwd = path.resolve(options.cwd || process.cwd());
+  const configPath =
+    process.env.FOREMAN_CONFIG || path.join(cwd, "foreman.config.json");
+  const configuredByEnv = Boolean(
+    process.env.FOREMAN_DATA_DIR ||
+      process.env.FOREMAN_PROJECT ||
+      options.dataDir ||
+      options.projectPath,
+  );
+  if (options.requireConfig && !fs.existsSync(configPath) && !configuredByEnv) {
+    throw new Error(
+      `no foreman config at ${configPath}; run foreman init here or pass --cwd <configured-dir>`,
+    );
+  }
   const config = loadConfig(options);
   const db = openDb(config.dbPath);
   ensureDefaultProject(db, config);
@@ -484,6 +498,32 @@ async function commandInit(flags) {
   };
 
   try {
+    const output = configPathFor(cwd);
+    if (flags.register) {
+      if (!fs.existsSync(output)) {
+        throw new Error(
+          `${output} does not exist; run foreman init --adapter t3 first`,
+        );
+      }
+      const registerScript = path.resolve(
+        __dirname,
+        "..",
+        "scripts",
+        "setup-t3-foreman.mjs",
+      );
+      if (!fs.existsSync(registerScript)) {
+        throw new Error("T3 registration helper is missing from this package");
+      }
+      const result = spawnSync(process.execPath, [registerScript], {
+        cwd,
+        stdio: "inherit",
+      });
+      if (result.status !== 0) {
+        throw new Error("T3 provider registration failed");
+      }
+      console.log("Foreman provider registered; restart T3 to load it");
+      return;
+    }
     const defaultProject = path.resolve(
       cwd,
       String(flags.project || "."),
@@ -641,7 +681,6 @@ async function commandInit(flags) {
     if (!Number.isInteger(port) || port <= 0) {
       throw new Error(`invalid port: ${port}`);
     }
-    const output = configPathFor(cwd);
     if (fs.existsSync(output) && !flags.force) {
       throw new Error(
         `${output} already exists; re-run with --force to overwrite`,
@@ -749,7 +788,7 @@ async function commandInit(flags) {
 async function commandAdd(flags, positional) {
   const title = positional.join(" ").trim();
   if (!title) {
-    console.error("usage: foreman add <title> [--brief text] [--priority 50] [--adapter mock|t3] [--project name|path] [--category light|standard|deep|coding] [--model slug] [--effort auto|none|high|max] [--done-token DONE] [--artifact path] [--artifact-contains text] [--require-diff]");
+    console.error("usage: foreman add <title> [--brief text] [--priority 50] [--adapter mock|t3] [--project name|path] [--category light|standard|deep|coding] [--model slug] [--effort auto|none|high|max] [--idempotency-key key] [--done-token DONE] [--artifact path] [--artifact-contains text] [--require-diff]");
     process.exitCode = 2;
     return;
   }
@@ -809,6 +848,7 @@ async function commandAdd(flags, positional) {
     projectPath,
     projectKey: resolved.projectKey,
     projectId: resolved.project?.id ?? null,
+    idempotencyKey: flags["idempotency-key"] || null,
     permissionMode: flags.permission || null,
     provider,
     model: targetPlan.model || plan.model,
@@ -960,7 +1000,10 @@ async function commandTask(flags, positional) {
 }
 
 async function commandStatus(flags) {
-  const { config, db } = open(overridesFromFlags(flags));
+  const { config, db } = open({
+    ...overridesFromFlags(flags),
+    requireConfig: true,
+  });
   if (flags.json) {
     console.log(
       JSON.stringify(
@@ -1158,6 +1201,13 @@ async function commandUp(flags) {
     }
     logger.info(`[foreman] pid ${process.pid}; Ctrl-C to stop (workers keep running)`);
   } catch (error) {
+    if (server) {
+      try {
+        await server.close();
+      } catch {
+        // best effort; preserve the startup error
+      }
+    }
     removePid(config);
     close(db);
     throw error;
@@ -1236,73 +1286,39 @@ async function commandMaster(flags, positional = []) {
       return;
     }
     if (action === "test") {
-      const ok = notifyMaster(
+      const result = await notifyMasterAsync(
         db,
         config,
         "🔔 Foreman 通知测试：如果你看到这条，主控线程推送已接通。",
       );
-      console.log(ok ? "notification queued" : "master thread is not set");
+      console.log(
+        result.ok
+          ? "notification delivered"
+          : `notification failed: ${result.error}`,
+      );
+      if (!result.ok) process.exitCode = 1;
       return;
     }
     if (action === "create") {
-      const project = flags.project || config.projectPath;
-      const message = flags.message || "现在什么情况？";
-      const title = flags.title || "Foreman 主控";
-      const selectedLeader = normalizeLeaderOverride(
-        {
-          provider: flags["leader-provider"],
-          model: flags["leader-model"],
-          effort: flags["leader-effort"],
-        },
+      const leader =
+        flags["leader-provider"] ||
+        flags["leader-model"] ||
+        flags["leader-effort"]
+          ? {
+              provider: flags["leader-provider"],
+              model: flags["leader-model"],
+              effort: flags["leader-effort"],
+            }
+          : null;
+      const result = await createMasterSession({
+        db,
         config,
-      );
-      const masterModel = String(
-        flags.model ||
-          `${selectedLeader.provider}::${selectedLeader.model}`,
-      );
-      const masterArgs = [
-        "thread",
-        "start",
-        String(project),
-        String(message),
-        "--title",
-        String(title),
-        "--provider",
-        String(flags.provider || "foreman"),
-        "--model",
-        masterModel,
-        "--option",
-        `effort=${selectedLeader.effort}`,
-        "--wait",
-        "--json",
-      ];
-      const result = spawnSync(config.t3Bin, masterArgs,
-        {
-          cwd: config.cwd,
-          encoding: "utf8",
-          timeout: 130000,
-        },
-      );
-      if (result.status !== 0) {
-        throw new Error(
-          `t3 thread start failed: ${(result.stderr || result.stdout || "").trim().slice(0, 500)}`,
-        );
-      }
-      const line = String(result.stdout)
-        .trim()
-        .split(/\r?\n/)
-        .filter(Boolean)
-        .pop();
-      const data = JSON.parse(line);
-      if (!data.threadId) throw new Error("t3 did not return a threadId");
-      setMeta(db, "master_thread_id", data.threadId);
-      setMasterFc(db, data.threadId, {
-        provider: selectedLeader.provider,
-        model: selectedLeader.model,
-        effort: selectedLeader.effort,
+        leader,
+        project: flags.project || null,
+        title: flags.title || "Foreman 主控",
+        message: flags.message || "现在什么情况？",
       });
-      setMasterProject(db, data.threadId, project);
-      console.log(`master thread created: ${data.threadId}`);
+      console.log(`master thread created: ${result.threadId}`);
       return;
     }
     throw new Error(`unknown master action: ${action}`);
@@ -1663,7 +1679,12 @@ async function commandDoctor(flags) {
   ]);
 
   const t3 = adapters.t3;
-  const t3Health = await t3.health();
+  let t3Health;
+  try {
+    t3Health = await t3.health();
+  } catch (error) {
+    t3Health = { ok: false, detail: error.message };
+  }
   checks.push(["t3 server", t3Health.detail, t3Health.ok]);
 
   const portFree = await new Promise((resolve) => {
@@ -1701,21 +1722,31 @@ async function commandDoctor(flags) {
 
   checks.push(["database", config.dbPath, fs.existsSync(config.dbPath)]);
   const leaderOptions = leaderProviderSummary(config);
+  const advertised = advertisedModelChoices(config);
+  const explicitLeader =
+    Boolean(config.leaderProvider && config.leaderModel) ||
+    Boolean(config.leaderModel) ||
+    Boolean(config.leaderChoices?.length);
   checks.push([
     "FC choices",
-    `${leaderOptions.choices.length} available (default ${leaderOptions.default.provider} / ${leaderOptions.default.model})`,
-    leaderOptions.choices.length > 0,
+    `${advertised.length} advertised${explicitLeader ? ", explicit model configured" : ""} (default ${leaderOptions.default.provider} / ${leaderOptions.default.model})`,
+    advertised.length > 0 || explicitLeader,
+    config.adapter === "t3" || Boolean(getMeta(db, "master_thread_id")),
   ]);
   const masterThreadId = getMeta(db, "master_thread_id");
   const masterFc = masterThreadId ? getMasterFc(db, masterThreadId) : null;
+  const masterFcValidation = masterFc
+    ? validateModelTarget(config, masterFc)
+    : null;
   checks.push([
     "master FC",
     masterFc
-      ? `${masterFc.provider} / ${masterFc.model} / ${masterFc.effort || "auto"}`
+      ? `${masterFc.provider} / ${masterFc.model} / ${masterFc.effort || "auto"}${masterFcValidation.ok ? "" : ` (${masterFcValidation.reason || "invalid"})`}`
       : masterThreadId
         ? "master bound; using config default"
         : "no master bound",
-    true,
+    !masterThreadId || Boolean(masterFc && masterFcValidation.ok),
+    Boolean(masterThreadId) && config.adapter === "t3",
   ]);
   checks.push(["goal", config.goal, true]);
 
@@ -1732,10 +1763,61 @@ async function commandDoctor(flags) {
     ]);
   }
 
+  const needsT3 =
+    config.adapter === "t3" ||
+    config.leaderMode === "t3" ||
+    Boolean(getMeta(db, "master_thread_id"));
+  const optionalChecks = new Set();
+  if (!needsT3) {
+    optionalChecks.add("t3 bin");
+    optionalChecks.add("t3 server");
+  }
+  if (config.leaderMode !== "claude") {
+    optionalChecks.add("claude bin");
+    optionalChecks.add("claude auth");
+  }
+  if (config.leaderMode !== "codex") {
+    optionalChecks.add("codex bin");
+    optionalChecks.add("codex login");
+  }
+  if (config.leaderMode !== "dim") optionalChecks.add("dim version");
+  if (config.leaderMode !== "dim" && config.leaderMode !== "t3") {
+    optionalChecks.add("dim bin");
+  }
+  if (config.leaderMode !== "dima") optionalChecks.add("dima bin");
+  for (const check of checks) {
+    if (optionalChecks.has(check[0])) check[3] = false;
+  }
   let ok = true;
-  for (const [name, detail, pass] of checks) {
-    if (!pass) ok = false;
-    console.log(`${pass ? "OK  " : "FAIL"}  ${name.padEnd(16)} ${detail}`);
+  for (const [, , pass, required = true] of checks) {
+    if (!pass && required) ok = false;
+  }
+  if (flags.json) {
+    console.log(
+      JSON.stringify(
+        {
+          ok,
+          version: currentVersion(),
+          config: publicConfig(config),
+          checks: checks.map(([name, detail, pass, required = true]) => ({
+            name,
+            detail,
+            ok: pass,
+            required,
+          })),
+          reconcile: reconcileResult,
+        },
+        null,
+        2,
+      ),
+    );
+    close(db);
+    if (!ok) process.exitCode = 1;
+    return;
+  }
+  for (const [name, detail, pass, required = true] of checks) {
+    const status = pass ? "OK  " : required ? "FAIL" : "WARN";
+    console.log(`${status}  ${name.padEnd(16)} ${detail}`);
   }
   if (reconcileResult) {
     console.log("");
@@ -1896,6 +1978,9 @@ async function commandReset(flags) {
 }
 
 async function commandService(flags) {
+  if (process.platform !== "darwin") {
+    throw new Error("foreman service currently supports macOS launchd only");
+  }
   const { config, db } = open(overridesFromFlags(flags));
   close(db);
   const node = process.execPath;
@@ -1987,7 +2072,7 @@ usage:
   foreman init [--cwd dir] [--yes] [--project path] [--adapter mock|t3] [--provider id] [--model slug] [--leader rule|dim|dima|codex|claude] [--leader-provider id] [--leader-model slug] [--leader-effort auto|none|high|max] [--force-model slug] [--force-provider id] [--data-dir .foreman] [--port 3777] [--register|--no-register] [--force]
   foreman add <title> --brief "..." [--priority 50] [--adapter mock|t3] [--project name|path]
                 [--provider id] [--category light|standard|deep|coding] [--model slug] [--effort auto|none|high|max]
-                [--done-token DONE] [--artifact path] [--artifact-contains text] [--require-diff]
+                [--idempotency-key key] [--done-token DONE] [--artifact path] [--artifact-contains text] [--require-diff]
   foreman project list
   foreman project add <name> --path <dir> [--adapter mock|t3]
   foreman project set <name> [--path <dir>] [--adapter mock|t3]
@@ -2007,7 +2092,7 @@ usage:
   foreman ask "现在什么情况？"
   foreman demo [--duration 25]
   foreman doctor
-  foreman doctor --reconcile-threads [--yes]
+  foreman doctor [--json] [--reconcile-threads] [--yes]
   foreman update [--check]
   foreman update --apply --yes
   foreman version

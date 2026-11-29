@@ -24,7 +24,7 @@ body:
     id: version
     attributes:
       label: Foreman version / commit
-      placeholder: "0.1.0 or abc1234"
+      placeholder: "1.5.4 or abc1234"
     validations:
       required: true
   - type: input

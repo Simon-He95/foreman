@@ -119,7 +119,7 @@ passes them to T3 `delegate_task` as `target.model` and a provider-specific
 CLI:
 
 ```bash
-node src/cli.mjs add "review migration" \
+foreman add "review migration" \
   --brief "focus on locking and rollback" \
   --model dimcode-api-oauth/gpt-6.2-astra \
   --effort max

@@ -17,16 +17,16 @@ Use worker mode when the control plane and the machine doing work are different.
 
 ```bash
 # on the control plane
-node src/cli.mjs up --execution worker --host 0.0.0.0 --token "$DASHBOARD_TOKEN"
+foreman up --execution worker --host 0.0.0.0 --token "$DASHBOARD_TOKEN"
 
 # issue a worker token (once)
-node src/cli.mjs worker enroll box-1 \
+foreman worker enroll box-1 \
   --worker-capacity 2 \
   --worker-projects web,api \
   --token-file box-1.token
 
 # on the worker machine
-node src/cli.mjs worker \
+foreman worker \
   --control http://control-host:3777 \
   --worker-id box-1 \
   --worker-token-file box-1.token
@@ -73,9 +73,9 @@ contract is checked against the real project path. Otherwise configure
 ## Drain / revoke
 
 ```bash
-node src/cli.mjs worker drain box-1
-node src/cli.mjs worker resume box-1
-node src/cli.mjs worker revoke box-1
+foreman worker drain box-1
+foreman worker resume box-1
+foreman worker revoke box-1
 ```
 
 Draining stops new claims without killing running work.

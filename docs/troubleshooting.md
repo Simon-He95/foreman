@@ -58,15 +58,15 @@ tail -50 ~/.t3/userdata/logs/provider/events.<thread>.log
 ## No completion notification
 
 ```bash
-node src/cli.mjs master show
-node src/cli.mjs master test
+foreman master show
+foreman master test
 ```
 
 If the bound master thread was deleted, `master show` still prints its id but
 T3 will reject it. Create/bind a new one:
 
 ```bash
-node src/cli.mjs master create --title "Foreman 主控"
+foreman master create --title "Foreman 主控"
 ```
 
 ## A task is `lost` because its T3 thread disappeared
@@ -116,14 +116,14 @@ the rejected option and supported values when the catalog can determine them.
 
 ## `master create` fails
 
-- Check T3 is running: `node src/cli.mjs doctor`
+- Check T3 is running: `foreman doctor`
 - Register the provider: `npm run t3:register-foreman`, restart T3
 - Check `t3 thread start ... --provider foreman --model dima::deepseek-v4.1-flash` manually
 
 ## Dashboard/API is unreachable
 
 ```bash
-node src/cli.mjs status
+foreman status
 lsof -nP -iTCP:3777 -sTCP:LISTEN
 ```
 
@@ -155,6 +155,23 @@ the current catalog when it is claimed; a running task keeps the target it
 started with. A worker assignment includes the control plane's exact target, so
 a worker with a different `t3Home` should not choose another model. Retry a
 blocked task after fixing the route to create a new target plan.
+
+## Upgrading or restoring the ledger
+
+Before a schema migration, Foreman writes a timestamped
+`foreman.db.pre-v<schema>-<timestamp>.bak` next to the ledger. If startup
+reports that the database schema is newer than the installed build, install the
+newer Foreman package instead of opening it with the old one. To restore:
+
+```bash
+kill "$(cat .foreman/foreman.pid)"   # or Ctrl-C the foreground process
+cp .foreman/foreman.db.pre-v6-*.bak .foreman/foreman.db
+foreman doctor
+foreman up
+```
+
+Remove stale `-wal`/`-shm` files only after the control plane is stopped and you
+have copied the desired backup in place.
 
 ## Authentication failure
 

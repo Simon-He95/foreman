@@ -19,7 +19,7 @@ possible; use a master in that project or fall back to a top-level worker.
 CLI equivalent:
 
 ```bash
-node src/cli.mjs add "fix flaky login test" \
+foreman add "fix flaky login test" \
   --brief "reproduce, fix, add regression test" \
   --provider claudeAgent \
   --model claude-opus-5-5 \

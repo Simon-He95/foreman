@@ -23,6 +23,9 @@ jobs:
           cache: npm
           registry-url: https://registry.npmjs.org
       - run: npm ci
+      - run: npm run verify-release
+      - if: github.ref_type == 'tag'
+        run: npm run verify-release -- --tag
       - run: npm test
       - if: inputs.dry_run
         run: npm publish --dry-run --access public

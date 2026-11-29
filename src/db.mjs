@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,
   parent_id TEXT,
   master_thread_id TEXT,
+  idempotency_key TEXT,
   title TEXT NOT NULL,
   brief TEXT NOT NULL,
   status TEXT NOT NULL,
@@ -169,7 +170,7 @@ function ensureColumn(db, table, column, definition) {
   }
 }
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 // Additive migrations only. The schema is created with CREATE IF NOT EXISTS,
 // then each migration brings older ledgers up to the current shape. Never
@@ -223,15 +224,40 @@ const MIGRATIONS = [
       ensureColumn(db, "tasks", "project_key", "TEXT");
     },
   },
+  {
+    version: 6,
+    up(db) {
+      ensureColumn(db, "tasks", "idempotency_key", "TEXT");
+      db.exec(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_idempotency ON tasks(project_key, idempotency_key) WHERE idempotency_key IS NOT NULL",
+      );
+    },
+  },
 ];
 
 export function schemaVersion(db) {
   return Number(db.prepare("PRAGMA user_version").get()?.user_version) || 0;
 }
 
-function migrate(db) {
+function migrate(db, dbPath = null) {
   const current = schemaVersion(db);
-  if (current >= SCHEMA_VERSION) return;
+  if (current > SCHEMA_VERSION) {
+    throw new Error(
+      `database schema ${current} is newer than this Foreman build (${SCHEMA_VERSION}); upgrade Foreman instead of opening it with an older version`,
+    );
+  }
+  if (current === SCHEMA_VERSION) return;
+  if (dbPath && dbPath !== ":memory:" && current > 0 && fs.existsSync(dbPath)) {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const backup = `${dbPath}.pre-v${SCHEMA_VERSION}-${stamp}.bak`;
+    fs.copyFileSync(dbPath, backup);
+    try {
+      fs.chmodSync(backup, 0o600);
+    } catch {
+      // best effort
+    }
+  }
   for (const migration of MIGRATIONS) {
     if (current >= migration.version) continue;
     db.exec("BEGIN IMMEDIATE");
@@ -250,8 +276,15 @@ export function openDb(dbPath) {
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA busy_timeout = 5000");
+  const initialVersion = schemaVersion(db);
+  if (initialVersion > SCHEMA_VERSION) {
+    db.close();
+    throw new Error(
+      `database schema ${initialVersion} is newer than this Foreman build (${SCHEMA_VERSION}); upgrade Foreman instead of opening it with an older version`,
+    );
+  }
   db.exec(SCHEMA);
-  migrate(db);
+  migrate(db, dbPath);
   if (dbPath !== ":memory:") {
     try {
       fs.chmodSync(dbPath, 0o600);
@@ -274,6 +307,17 @@ export function now() {
 
 export function getTask(db, id) {
   return db.prepare("SELECT * FROM tasks WHERE id = ?").get(id) ?? null;
+}
+
+export function findTaskByIdempotencyKey(db, projectKey, idempotencyKey) {
+  if (!projectKey || !idempotencyKey) return null;
+  return (
+    db
+      .prepare(
+        "SELECT * FROM tasks WHERE project_key = ? AND idempotency_key = ? LIMIT 1",
+      )
+      .get(String(projectKey), String(idempotencyKey)) ?? null
+  );
 }
 
 export function listTasks(db, { status, limit = 200 } = {}) {
@@ -521,6 +565,9 @@ export function addTask(db, input) {
       projectKey = `path:${path.resolve(projectPath)}`;
     }
   }
+  const idempotencyKey = input.idempotencyKey
+    ? String(input.idempotencyKey).trim().slice(0, 200)
+    : null;
   const model = input.model ? String(input.model).trim().slice(0, 200) : null;
   const effort = input.effort ? String(input.effort).trim().slice(0, 40) : null;
   const targetPlan =
@@ -543,51 +590,69 @@ export function addTask(db, input) {
     input.reasoningValue ||
     targetPlan?.reasoning?.value ||
     null;
+  if (idempotencyKey) {
+    const existing = findTaskByIdempotencyKey(db, projectKey, idempotencyKey);
+    if (existing) return existing;
+  }
   const id = input.id || newId("tsk");
   const ts = now();
   const requestedPriority = Number(input.priority);
   const priority = Number.isFinite(requestedPriority)
     ? Math.max(0, Math.min(100, requestedPriority))
     : 50;
-  db.prepare(
-    `INSERT INTO tasks
-      (id, parent_id, master_thread_id, title, brief, status, priority, adapter, project_id,
-       project_path, project_key, worker_id, permission_mode, provider, model, effort, target_json,
-       catalog_revision, target_source, reasoning_option, reasoning_value, completion_token, artifact_path,
-       artifact_contains, require_diff, thread_id, attempts, max_attempts,
-       lease_until, not_before, heartbeat_at, last_polled_at, result, error,
-       created_at, updated_at, started_at, finished_at)
-     VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?,
-             NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, NULL, NULL)`,
-  ).run(
-    id,
-    input.parentId ?? null,
-    masterThreadId,
-    title,
-    brief,
-    priority,
-    input.adapter || "mock",
-    input.projectId ?? null,
-    projectPath,
-    projectKey,
-    input.workerId ?? null,
-    input.permissionMode ?? null,
-    provider,
-    model,
-    effort,
-    targetJson,
-    catalogRevision,
-    targetSource,
-    reasoningOption,
-    reasoningValue,
-    completionToken,
-    artifactPath,
-    artifactContains,
-    input.requireDiff ? 1 : 0,
-    Math.max(1, Math.min(10, Number(input.maxAttempts) || 2)),
-    ts,
-    ts,
-  );
+  try {
+    db.prepare(
+      `INSERT INTO tasks
+        (id, parent_id, master_thread_id, idempotency_key, title, brief, status, priority, adapter, project_id,
+         project_path, project_key, worker_id, permission_mode, provider, model, effort, target_json,
+         catalog_revision, target_source, reasoning_option, reasoning_value, completion_token, artifact_path,
+         artifact_contains, require_diff, thread_id, attempts, max_attempts,
+         lease_until, not_before, heartbeat_at, last_polled_at, result, error,
+         created_at, updated_at, started_at, finished_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?,
+               NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, NULL, NULL)`,
+    ).run(
+      id,
+      input.parentId ?? null,
+      masterThreadId,
+      idempotencyKey,
+      title,
+      brief,
+      priority,
+      input.adapter || "mock",
+      input.projectId ?? null,
+      projectPath,
+      projectKey,
+      input.workerId ?? null,
+      input.permissionMode ?? null,
+      provider,
+      model,
+      effort,
+      targetJson,
+      catalogRevision,
+      targetSource,
+      reasoningOption,
+      reasoningValue,
+      completionToken,
+      artifactPath,
+      artifactContains,
+      input.requireDiff ? 1 : 0,
+      Math.max(1, Math.min(10, Number(input.maxAttempts) || 2)),
+      ts,
+      ts,
+    );
+  } catch (error) {
+    if (
+      idempotencyKey &&
+      /UNIQUE constraint failed.*(project_key|idempotency_key)/i.test(
+        error.message,
+      )
+    ) {
+      const existing = findTaskByIdempotencyKey(db, projectKey, idempotencyKey);
+      if (existing) return existing;
+    }
+    throw error;
+  }
   appendEvent(db, id, "queued", {
     title,
     priority,

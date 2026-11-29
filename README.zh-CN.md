@@ -9,7 +9,7 @@
 [![CI](https://github.com/Simon-He95/foreman/actions/workflows/ci.yml/badge.svg)](https://github.com/Simon-He95/foreman/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/foreman-ops.svg)](https://www.npmjs.com/package/foreman-ops)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%3E%3D22.5-339933.svg)](package.json)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.13-339933.svg)](package.json)
 
 你只和一个 Foreman 主会话对话。它把活分给任意多个 worker 线程，盯着完整历史，
 接收每次完成通知，并根据 SQLite 账本回答“后来怎么样了”——不靠模型记忆。
@@ -132,8 +132,8 @@ T3 可以单独使用；Foreman 也可以在 `mock` 模式下完全不依赖 T3 
 
 | 目标 | 前置条件 | 首次耗时 | 开始 |
 | --- | --- | --- | --- |
-| 看账本和面板 | Node.js >= 22.5 | 约 2 分钟 | `npm install -g foreman-ops` 后 `foreman demo --duration 20` |
-| 常驻 mock 控制面 | Node.js >= 22.5 | 约 3 分钟 | `foreman init --yes --adapter mock` 后 `foreman up` |
+| 看账本和面板 | Node.js >= 22.13 | 约 2 分钟 | `npm install -g foreman-ops` 后 `foreman demo --duration 20` |
+| 常驻 mock 控制面 | Node.js >= 22.13 | 约 3 分钟 | `foreman init --yes --adapter mock` 后 `foreman up` |
 | 跑真实编码 Agent | Node + T3 Code + 已认证的 ACP provider | 10–20 分钟 | [T3 配置](#在-t3-里使用) |
 | 在 T3 里和 Foreman 对话 | 真实路径 + 已注册 provider | 再加 5 分钟 | `foreman master create` |
 
@@ -147,7 +147,7 @@ npm install -g foreman-ops
 
 | 依赖 | 用途 | 说明 |
 | --- | --- | --- |
-| Node.js >= 22.5 | 全部功能 | 使用 `node:sqlite` |
+| Node.js >= 22.13 | 全部功能 | 使用 `node:sqlite` |
 | T3 Code 0.1.x | 真实 worker / T3 主控 | 独立 app/server；当前验证版本 `0.1.11` |
 | ACP provider + 登录 | 真实 worker | DimAgent 是验证路径；Codex/Claude 通过 T3 配置 |
 | Git 项目目录 | 真实 worker | 原生 Lineage 要求主控和任务在同一 T3 项目 |
@@ -159,7 +159,7 @@ npm install -g foreman-ops
 
 ## 快速开始
 
-要求 Node.js **>= 22.5**。真实 worker 需要 T3 和已认证的 ACP provider；demo 和 mock 模式不需要。
+要求 Node.js **>= 22.13**。真实 worker 需要 T3 和已认证的 ACP provider；demo 和 mock 模式不需要。
 
 从 npm 安装：
 
