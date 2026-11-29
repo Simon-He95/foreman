@@ -98,6 +98,9 @@ Observed: `status: "completed"`, `reply: "OK"`.
 
 Observed:
 
+- Before adding the temp project to T3, `/api/health` returned `503` with
+  `adapterHealth.ok:false` and the project-mismatch detail; after adding it,
+  the same endpoint returned `200`/`ok:true`.
 - `master create` returned a real `mcp:...` thread id.
 - T3 showed the `foreman` provider and `dim::...` model.
 - The first prompt (`现在什么情况？`) was answered by the rule leader with
