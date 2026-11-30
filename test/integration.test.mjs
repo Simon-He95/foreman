@@ -1318,6 +1318,7 @@ test("foreman init writes a non-interactive config", () => {
       [
         path.join(ROOT, "src", "cli.mjs"),
         "init",
+        "--local",
         "--yes",
         "--project",
         ".",
@@ -1389,6 +1390,7 @@ test("foreman init discovers an available T3 provider and model", () => {
       [
         path.join(ROOT, "src", "cli.mjs"),
         "init",
+        "--local",
         "--cwd",
         target,
         "--yes",
@@ -1449,6 +1451,7 @@ test("foreman init refuses an unavailable explicit T3 target", () => {
         [
           path.join(ROOT, "src", "cli.mjs"),
           "init",
+          "--local",
           "--cwd",
           target,
           "--yes",
@@ -1491,6 +1494,7 @@ test("init --register reuses an existing config and registers the provider", () 
       [
         path.join(ROOT, "src", "cli.mjs"),
         "init",
+        "--local",
         "--register",
         "--cwd",
         target,
@@ -1524,7 +1528,15 @@ test("CLI status refuses an unconfigured directory without creating a ledger", (
         execFileSync(
           process.execPath,
           [path.join(ROOT, "src", "cli.mjs"), "status"],
-          { cwd: dir, stdio: "pipe" },
+          {
+            cwd: dir,
+            stdio: "pipe",
+            env: {
+              ...process.env,
+              FOREMAN_CONFIG: "",
+              FOREMAN_GLOBAL_CONFIG: path.join(dir, "missing-global.json"),
+            },
+          },
         ),
       /no foreman config/,
     );
@@ -1542,6 +1554,7 @@ test("CLI add accepts an idempotency key without duplicating", () => {
       [
         path.join(ROOT, "src", "cli.mjs"),
         "init",
+        "--local",
         "--yes",
         "--adapter",
         "mock",
@@ -1597,6 +1610,7 @@ test("--cwd initializes and reads a config in the target directory", () => {
       [
         path.join(ROOT, "src", "cli.mjs"),
         "init",
+        "--local",
         "--cwd",
         target,
         "--yes",

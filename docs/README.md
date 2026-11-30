@@ -37,7 +37,7 @@ queue, routing, status, and retry layer around them.
 
 ## Status and limits
 
-Foreman is 1.6.x. The ledger, leases, retries, completion contracts, mock and
+Foreman is 1.7.x. The ledger, leases, retries, completion contracts, mock and
 T3 adapters, dashboard, workers, native lineage, resolved target plans,
 automatic T3 thread reconciliation, npm update awareness, schema migrations,
 Linux/macOS CI and a Windows smoke job are implemented and covered by `npm test`/`npm run test:cross-platform`. The supported real path

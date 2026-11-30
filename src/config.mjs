@@ -176,15 +176,70 @@ function resolveDimBin(preferred) {
   return "dim";
 }
 
+export function globalConfigPath() {
+  return path.resolve(
+    process.env.FOREMAN_GLOBAL_CONFIG ||
+      path.join(os.homedir(), ".foreman.config.json"),
+  );
+}
+
+export function resolveConfigPath(
+  cwd = process.cwd(),
+  { ignoreConfigFile = false, allowGlobal = true } = {},
+) {
+  const invocationCwd = path.resolve(cwd);
+  const localPath = path.join(invocationCwd, "foreman.config.json");
+  const explicit = process.env.FOREMAN_CONFIG
+    ? path.resolve(invocationCwd, process.env.FOREMAN_CONFIG)
+    : null;
+  if (ignoreConfigFile) {
+    return { path: localPath, source: "default", exists: false };
+  }
+  if (explicit) {
+    return {
+      path: explicit,
+      source: "env",
+      exists: fs.existsSync(explicit),
+    };
+  }
+  if (fs.existsSync(localPath)) {
+    return { path: localPath, source: "local", exists: true };
+  }
+  const globalPath = globalConfigPath();
+  if (allowGlobal && fs.existsSync(globalPath)) {
+    return { path: globalPath, source: "global", exists: true };
+  }
+  return { path: localPath, source: "default", exists: false };
+}
+
 export function loadConfig(overrides = {}) {
-  const cwd = path.resolve(overrides.cwd || process.cwd());
-  const configPath =
-    process.env.FOREMAN_CONFIG || path.join(cwd, "foreman.config.json");
+  const invocationCwd = path.resolve(overrides.cwd || process.cwd());
+  const resolved = resolveConfigPath(invocationCwd, {
+    ignoreConfigFile: Boolean(overrides.ignoreConfigFile),
+    // An explicit --cwd means "use this config directory"; do not silently
+    // replace it with the user's global default.
+    allowGlobal: !overrides.cwd || overrides.allowGlobalConfig === true,
+  });
+  const configPath = resolved.path;
+  if (
+    overrides.requireConfig &&
+    !resolved.exists &&
+    !overrides.dataDir &&
+    !overrides.projectPath &&
+    !process.env.FOREMAN_DATA_DIR &&
+    !process.env.FOREMAN_PROJECT
+  ) {
+    throw new Error(
+      `no foreman config at ${configPath}; run foreman init --global or foreman init --local, or pass --cwd <configured-dir>`,
+    );
+  }
   let file = {};
-  if (!overrides.ignoreConfigFile && fs.existsSync(configPath)) {
+  if (!overrides.ignoreConfigFile && resolved.exists) {
     file = JSON.parse(fs.readFileSync(configPath, "utf8"));
   }
-
+  // Relative paths belong to the config's directory, not the shell's cwd.
+  // This makes a global ~/.foreman.config.json usable from any directory.
+  const cwd = resolved.exists ? path.dirname(configPath) : invocationCwd;
   const pick = (key, env, fallback) =>
     overrides[key] ?? process.env[env] ?? file[key] ?? fallback;
 
@@ -222,7 +277,9 @@ export function loadConfig(overrides = {}) {
 
   const config = {
     cwd,
+    invocationCwd,
     configPath,
+    configSource: resolved.source,
     dataDir,
     dbPath: path.join(dataDir, "foreman.db"),
     pidPath: path.join(dataDir, "foreman.pid"),
@@ -389,7 +446,9 @@ export function publicConfig(config) {
     pidPath,
     dataDir,
     cwd,
+    invocationCwd,
     configPath,
+    configSource,
     host,
     port,
     adapter,
@@ -438,7 +497,9 @@ export function publicConfig(config) {
     pidPath,
     dataDir,
     cwd,
+    invocationCwd,
     configPath,
+    configSource,
     host,
     port,
     adapter,

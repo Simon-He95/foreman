@@ -9,7 +9,7 @@ import readlinePromises from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { createAdapter, createAdapterRegistry } from "./adapters/index.mjs";
 import { accessUrls, hashToken, isLoopbackHost } from "./auth.mjs";
-import { loadConfig, publicConfig } from "./config.mjs";
+import { globalConfigPath, loadConfig, publicConfig, resolveConfigPath } from "./config.mjs";
 import { Daemon } from "./daemon.mjs";
 import {
   addProject,
@@ -173,21 +173,7 @@ function overridesFromFlags(flags) {
 }
 
 function open(options = {}) {
-  const cwd = path.resolve(options.cwd || process.cwd());
-  const configPath =
-    process.env.FOREMAN_CONFIG || path.join(cwd, "foreman.config.json");
-  const configuredByEnv = Boolean(
-    process.env.FOREMAN_DATA_DIR ||
-      process.env.FOREMAN_PROJECT ||
-      options.dataDir ||
-      options.projectPath,
-  );
-  if (options.requireConfig && !fs.existsSync(configPath) && !configuredByEnv) {
-    throw new Error(
-      `no foreman config at ${configPath}; run foreman init here or pass --cwd <configured-dir>`,
-    );
-  }
-  const config = loadConfig(options);
+  const config = loadConfig({ ...options, requireConfig: options.requireConfig });
   const db = openDb(config.dbPath);
   ensureDefaultProject(db, config);
   return { config, db };
@@ -288,6 +274,10 @@ function printTask(task) {
 
 function configPathFor(cwd) {
   return path.join(cwd, "foreman.config.json");
+}
+
+function initConfigPath(cwd, flags) {
+  return flags.local ? configPathFor(cwd) : globalConfigPath();
 }
 
 const T3_LEADER_MODE_BY_PROVIDER = {
@@ -498,7 +488,7 @@ async function commandInit(flags) {
   };
 
   try {
-    const output = configPathFor(cwd);
+    const output = flags.register ? resolveConfigPath(cwd).path : initConfigPath(cwd, flags);
     if (flags.register) {
       if (!fs.existsSync(output)) {
         throw new Error(
@@ -524,6 +514,7 @@ async function commandInit(flags) {
       console.log("Foreman provider registered; restart T3 to load it");
       return;
     }
+    const global = !flags.local;
     const defaultProject = path.resolve(
       cwd,
       String(flags.project || "."),
@@ -673,7 +664,13 @@ async function commandInit(flags) {
     }
     const dataDir = path.resolve(
       cwd,
-      String(flags["data-dir"] || (await ask("Data directory", ".foreman"))),
+      String(
+        flags["data-dir"] ||
+          (await ask(
+            "Data directory",
+            global ? path.join(os.homedir(), ".foreman") : ".foreman",
+          )),
+      ),
     );
     const port = Number(
       flags.port || (await ask("Dashboard port", "3777")),
@@ -695,11 +692,15 @@ async function commandInit(flags) {
     const modelStrong = mode === "t3" ? model : null;
     const modelCoding = mode === "t3" ? model : null;
     const config = {
-      dataDir: displayPath(cwd, dataDir),
+      dataDir: global ? dataDir : displayPath(cwd, dataDir),
       adapter: mode,
       executionMode: String(flags.execution || "local"),
-      projectPath: displayPath(cwd, projectPath),
-      t3Project: mode === "t3" ? displayPath(cwd, projectPath) : null,
+      projectPath: global ? projectPath : displayPath(cwd, projectPath),
+      t3Project: mode === "t3"
+        ? global
+          ? projectPath
+          : displayPath(cwd, projectPath)
+        : null,
       t3Provider: mode === "t3" ? provider : null,
       t3Model: mode === "t3" ? model : null,
       modelFast,
@@ -726,14 +727,17 @@ async function commandInit(flags) {
       leaderEffort,
       leaderTickMs: 3000,
       port,
-      allowedProjectRoots: [
-        ...new Set([
-          displayPath(cwd, cwd),
-          displayPath(cwd, projectPath),
-        ]),
-      ],
+      allowedProjectRoots: global
+        ? [projectPath]
+        : [
+            ...new Set([
+              displayPath(cwd, cwd),
+              displayPath(cwd, projectPath),
+            ]),
+          ],
       goal: "Dispatch pending work reliably and report exactly what is running, queued, blocked, and done.",
     };
+    fs.mkdirSync(path.dirname(output), { recursive: true, mode: 0o700 });
     fs.writeFileSync(output, `${JSON.stringify(config, null, 2)}\n`, {
       mode: 0o600,
     });
@@ -2069,7 +2073,7 @@ function usage() {
   console.log(`foreman — a durable leader for agent fleets
 
 usage:
-  foreman init [--cwd dir] [--yes] [--project path] [--adapter mock|t3] [--provider id] [--model slug] [--leader rule|dim|dima|codex|claude] [--leader-provider id] [--leader-model slug] [--leader-effort auto|none|high|max] [--force-model slug] [--force-provider id] [--data-dir .foreman] [--port 3777] [--register|--no-register] [--force]
+  foreman init [--cwd dir] [--local] [--yes] [--project path] [--adapter mock|t3] [--provider id] [--model slug] [--leader rule|dim|dima|codex|claude] [--leader-provider id] [--leader-model slug] [--leader-effort auto|none|high|max] [--force-model slug] [--force-provider id] [--data-dir .foreman] [--port 3777] [--register|--no-register] [--force]
   foreman add <title> --brief "..." [--priority 50] [--adapter mock|t3] [--project name|path]
                 [--provider id] [--category light|standard|deep|coding] [--model slug] [--effort auto|none|high|max]
                 [--idempotency-key key] [--done-token DONE] [--artifact path] [--artifact-contains text] [--require-diff]

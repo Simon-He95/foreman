@@ -10,7 +10,7 @@
 [![npm](https://img.shields.io/npm/v/foreman-ops.svg)](https://www.npmjs.com/package/foreman-ops)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.13-339933.svg)](package.json)
-[![Status: 1.6](https://img.shields.io/badge/status-1.6-2f6b4f.svg)](#status)
+[![Status: 1.7](https://img.shields.io/badge/status-1.7-2f6b4f.svg)](#status)
 
 You talk to one Foreman session. It dispatches work to as many worker threads
 as the task needs, watches the whole history, receives every completion, and
@@ -249,7 +249,9 @@ your project.
 foreman init
 ```
 
-The wizard writes `foreman.config.json` with mode `0600` and configures:
+The wizard writes the global `~/.foreman.config.json` with mode `0600` by
+default (`--local` writes `foreman.config.json` in the current project) and
+configures:
 
 - project directory and allowed roots
 - `mock` or `t3` adapter
@@ -345,11 +347,15 @@ Normal use needs **two long-running processes**, started in this order:
 
 1. **T3 Code** — desktop app, or `npx t3@latest serve --no-browser --port 3773`.
    Keep it running; worker threads live inside T3.
-2. **Foreman** — from your project directory, or pass `--cwd`:
+2. **Foreman** — after one global `foreman init`, run it from any directory:
 
    ```bash
-   foreman up --cwd /path/to/your/repo
+   foreman up
    ```
+
+   Use `foreman init --local` when this repository needs a config that differs
+   from the global default; `foreman up --cwd /path/to/your/repo` selects a
+   specific config directory.
 
    `foreman up` is a blocking process. It runs the daemon, leader loop, API, and
    dashboard, so keep that terminal open (or use tmux / `foreman service`).
@@ -459,7 +465,7 @@ See [SECURITY.md](SECURITY.md) and [docs/security.md](docs/security.md).
 
 ## Status
 
-Foreman is **1.6.x**. The ledger, leases, retries, completion contracts, mock
+Foreman is **1.7.x**. The ledger, leases, retries, completion contracts, mock
 adapter, T3 adapter, dashboard, worker mode, native lineage path, schema
 migrations, Linux/macOS CI, and a Windows smoke job are implemented and covered
 by the test suite (`npm test`). The real T3 + DimAgent path was exercised
