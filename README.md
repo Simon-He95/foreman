@@ -460,6 +460,7 @@ a task starts. Restart T3 after adding a provider/model so its cache refreshes.
 - [Quickstart](docs/quickstart.md)
 - [Concepts](docs/concepts.md)
 - [Verified delivery gate](docs/review-gate.md)
+- [Workspace isolation](docs/workspaces.md)
 - [Configuration](docs/configuration.md)
 - [Native lineage](docs/native-lineage.md)
 - [Models and effort](docs/models-and-effort.md)

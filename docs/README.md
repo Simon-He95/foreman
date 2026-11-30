@@ -25,6 +25,7 @@ queue, routing, status, and retry layer around them.
 - [Why Foreman](why-foreman.md) — one-page positioning, T3 boundary, three promises
 - [Concepts](concepts.md) — master, workers, ledger, lineage, effort
 - [Verified delivery gate](review-gate.md) — independent acceptance review, evidence, trust levels
+- [Workspace isolation](workspaces.md) — worktree policy, dirty snapshots, contract/review consistency
 - [Commands](commands.md) — CLI, task flags, and model catalog
 - [Configuration](configuration.md) — every config key and environment variable
 - [Native lineage](native-lineage.md) — parent/child T3 threads

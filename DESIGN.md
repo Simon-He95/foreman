@@ -39,7 +39,8 @@ concepts see [docs/concepts.md](docs/concepts.md); for setup see
    lineage is an optional T3 view of that task; it does not turn one task into a
    model-chosen swarm, and it is not required for the one-session experience.
 7. **T3 executes; Foreman supervises.** Foreman does not reimplement T3's
-   agent loop, approvals, worktrees, or provider protocol.
+   agent loop, approvals, worktree creation, or provider protocol. It does own
+   the deterministic workspace policy and records which workspace was used.
 8. **Local-first and explicit.** Loopback is the default; a token is required
    when exposed; project roots are allow-listed. Model/provider intent is
    explicit, capability truth comes from the T3 catalog, and every task stores
@@ -60,6 +61,26 @@ concepts see [docs/concepts.md](docs/concepts.md); for setup see
 | One-session interface and detail lookup | Worker/Lineage UI for debugging |
 | Optional native-lineage delegation target | `parentThreadId` / `subagent` lineage |
 | Dashboard and ops API | Interactive thread UI |
+
+## Workspace isolation
+
+A worker must not silently collide with the user's current checkout. Foreman,
+not the agent, chooses the workspace before starting a task:
+
+- clean code task → isolated worktree from `HEAD`;
+- dirty code task → isolated worktree from a snapshot of staged, unstaged, and
+  untracked files (the main checkout is untouched);
+- read-only task → main checkout, visibly marked read-only;
+- snapshot impossible → `blocked`, never a silent main-tree fallback.
+
+Artifact/diff contracts and the review gate must verify against the recorded
+workspace, not always against the main project path. The worker receives a
+workspace manifest in its brief so it cannot be surprised by the environment.
+
+This replaces the current `t3Worktree` boolean with a `workspaceMode` policy
+(`auto` / `always` / `never`). `auto` is the default; `t3Worktree` remains a
+compatibility alias. The full decision table, dirty-snapshot algorithm, failure
+modes, and acceptance tests are in [docs/workspaces.md](docs/workspaces.md).
 
 ## One-session contract
 
