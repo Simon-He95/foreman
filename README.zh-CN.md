@@ -187,9 +187,15 @@ npm run demo -- --duration 20
 foreman init
 ```
 
-向导默认以 `0600` 权限写入全局 `~/.foreman.config.json`，配置项目目录、
-`mock|t3` adapter、leader、provider/model、数据目录和端口，并可顺手注册
-T3 provider。之后在任何目录执行 `foreman up` 都会读取这份全局配置。
+向导默认以 `0600` 权限写入全局 `~/.foreman.config.json`，默认使用 **T3
+adapter** 和当前目录，配置 T3 worker provider/model、leader、数据目录和端口，
+并可顺手注册 T3 provider。之后在任何目录执行 `foreman up` 都会读取这份全局配置。
+
+只有在不安装 T3、只做 trial 时才需要显式指定 mock：
+
+```bash
+foreman init --adapter mock
+```
 
 如果某个项目需要独立配置，再使用：
 
@@ -204,9 +210,8 @@ foreman init --local
 非交互模式：
 
 ```bash
-foreman init --yes \
-  --adapter mock --leader rule \
-  --project . --data-dir .foreman --port 3777
+foreman init --yes                     # T3（默认）
+foreman init --yes --adapter mock      # 不需要 T3 的 trial
 ```
 
 ### 启动
@@ -240,13 +245,13 @@ npx t3@latest serve --no-browser --port 3773
 npx t3@latest project add /path/to/your/repo
 
 # 2. 在 T3 里登录 provider，然后配置并注册 Foreman
-foreman init --adapter t3 --leader rule
+foreman init
 
 # 从源码运行时，npm run t3:register-foreman 等价于注册这一步
 # 只有使用 DimAgent worker 时才需要：npm run t3:register-dim
 
 # 3. 重启 T3，再启动 Foreman
-foreman up --adapter t3
+foreman up
 
 # 4. 创建接收通知的 T3 主控线程
 foreman master create --title "Foreman"
@@ -320,7 +325,7 @@ thread id reattach。关掉 T3 则 worker thread 也会消失。macOS 需要 24/
 
 | 命令 | 作用 |
 | --- | --- |
-| `foreman init` | 初始化向导，默认写全局 `~/.foreman.config.json`；`--local` 写项目本地配置。 |
+| `foreman init` | 初始化向导，默认 T3 + 当前目录，写全局 `~/.foreman.config.json`；`--local` 写项目本地配置，`--adapter mock` 用于无 T3 trial。 |
 | `foreman up` | daemon + leader + 面板。 |
 | `foreman add` / `cancel` / `retry` / `resume` | 管理任务。 |
 | `foreman status` / `ask` | 状态卡 / 一轮 leader 对话。 |

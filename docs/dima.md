@@ -65,10 +65,8 @@ The provider instance id is `dima`:
 
 ```bash
 foreman init --yes \
-  --adapter t3 \
   --provider dima \
   --model <model-id-from-dima-models> \
-  --leader rule \
   --project /path/to/your/repo
 ```
 

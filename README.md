@@ -250,11 +250,12 @@ foreman init
 ```
 
 The wizard writes the global `~/.foreman.config.json` with mode `0600` by
-default (`--local` writes `foreman.config.json` in the current project) and
-configures:
+default (`--local` writes `foreman.config.json` in the current project). It
+defaults to the **T3 adapter** and the current directory; pass `--adapter mock`
+only for a no-T3 trial. It configures:
 
 - project directory and allowed roots
-- `mock` or `t3` adapter
+- T3 worker provider/model (or the mock adapter for trials)
 - leader (`rule`, `dim`, `claude`, or `codex`)
 - worker provider/model and fast / strong / coding model tiers
 - data directory and dashboard port
@@ -263,12 +264,7 @@ configures:
 For scripts and CI:
 
 ```bash
-foreman init --yes \
-  --adapter mock \
-  --leader rule \
-  --project . \
-  --data-dir .foreman \
-  --port 3777
+foreman init --yes --adapter mock
 ```
 
 ### 4. Start the control plane
@@ -304,13 +300,13 @@ npx t3@latest serve --no-browser --port 3773
 npx t3@latest project add /path/to/your/repo
 
 # 2. Authenticate your ACP provider in T3, then configure + register Foreman
-foreman init --adapter t3 --leader rule
+foreman init
 
 # From a source checkout, npm run t3:register-foreman does the registration.
 # For the DimAgent worker, the source-only helper is: npm run t3:register-dim
 
 # 3. Restart T3 so the new provider appears, then start Foreman
-foreman up --adapter t3
+foreman up
 
 # 4. Create the T3 master thread that receives notifications
 foreman master create --title "Foreman"

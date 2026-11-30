@@ -594,7 +594,7 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           : !daemon
             ? "daemon is not running"
             : config.adapter !== "t3"
-              ? "master creation requires the t3 adapter; run foreman init --adapter t3"
+              ? "master creation requires the t3 adapter; run foreman init"
               : advertised.length === 0 && !explicitLeader
                 ? "T3 advertises no provider/model; start T3 and enable a provider, then run foreman doctor"
                 : null;

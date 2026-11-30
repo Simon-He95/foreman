@@ -31,7 +31,7 @@ foreman init
 | `dataDir` | `FOREMAN_DATA_DIR` | SQLite, pid, logs, master metadata |
 | `projectPath` | `FOREMAN_PROJECT` | default project for new tasks |
 | `allowedProjectRoots` | `FOREMAN_ALLOWED_ROOTS` | roots a task may use |
-| `adapter` | `FOREMAN_ADAPTER` | default `mock` or `t3` |
+| `adapter` | `FOREMAN_ADAPTER` | `mock` or `t3` (init defaults to `t3`) |
 | `executionMode` | `FOREMAN_EXECUTION_MODE` | `local` or `worker` |
 | `concurrency` | `FOREMAN_CONCURRENCY` | daemon task concurrency |
 | `maxAttempts` | `FOREMAN_MAX_ATTEMPTS` | retry budget |

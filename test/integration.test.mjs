@@ -1394,8 +1394,6 @@ test("foreman init discovers an available T3 provider and model", () => {
         "--cwd",
         target,
         "--yes",
-        "--adapter",
-        "t3",
         "--data-dir",
         "data",
         "--port",
@@ -1415,6 +1413,7 @@ test("foreman init discovers an available T3 provider and model", () => {
     );
     assert.equal(config.t3Provider, "claudeAgent");
     assert.equal(config.t3Model, "claude-sonnet-5-5");
+    assert.equal(config.adapter, "t3");
     assert.equal(config.leaderMode, "rule");
     assert.equal(config.leaderModel, null);
     const settings = JSON.parse(
