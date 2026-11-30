@@ -31,8 +31,16 @@ npm audit --omit=dev
 | Workers | same-host claim/complete, restart reattach, worker project filters, contract evidence |
 | Safety | config rejection, artifact path escape, stale attempt fencing, migration backup, unconfigured `status` refusal, dim leader argv compatibility |
 
-`npm run demo:resilience` is the deterministic 90-second proof of the
-operator promises: duplicate intake, contract rejection, and control-plane
+On a machine with DimAgent authenticated, the real leader smoke is required
+before release:
+
+```bash
+npm run smoke:real-dim -- --yes
+```
+
+It invokes actual `dim exec` in a temporary project and fails on the
+`--effort`/fallback regression. `npm run demo:resilience` is the deterministic
+90-second proof of the operator promises: duplicate intake, contract rejection, and control-plane
 restart recovery. It uses the mock adapter, so it is safe in CI and does not
 need T3 or credentials.
 

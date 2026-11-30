@@ -18,6 +18,15 @@ Use these values for the repository settings; they are the canonical copy:
 
 ## Release checklist
 
+Before a release on a machine with DimAgent authenticated, run the real CLI
+smoke (it performs one model call):
+
+```bash
+npm run smoke:real-dim -- --yes
+```
+
+This catches CLI-argv regressions that a fake adapter cannot catch.
+
 The normal release is one command:
 
 ```bash
