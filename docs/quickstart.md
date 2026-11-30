@@ -70,9 +70,10 @@ Open `http://127.0.0.1:3777`, click **+ 新任务**, and use the dashboard. This
 useful for evaluating the UI/API and for developing against the ledger. Mock
 tasks are simulated and do not run a real coding agent.
 
-To initialize a repository without changing directory first, use
-`foreman init --cwd /path/to/repo --yes --adapter mock ...`; start it later with
-`foreman up --cwd /path/to/repo`. `--help` on a subcommand is side-effect free.
+`foreman init` writes the global `~/.foreman.config.json` by default; after
+that, `foreman up` works from any directory. Use `--local` when a repository
+needs its own config, or `--cwd /path/to/repo` to initialize a repository
+without changing directory first. `--help` on a subcommand is side-effect free.
 
 If you installed from a source checkout without a global CLI, substitute
 `node src/cli.mjs` for `foreman`.

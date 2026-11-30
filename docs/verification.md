@@ -17,7 +17,7 @@ npm pack --dry-run
 npm audit --omit=dev
 ```
 
-`npm test` currently covers 75 tests, including:
+`npm test` currently covers 76 tests, including:
 
 | Area | Representative coverage |
 | --- | --- |
@@ -30,6 +30,7 @@ npm audit --omit=dev
 | Notifications | synchronous delivery success/failure and fire-and-forget routing |
 | Workers | same-host claim/complete, restart reattach, worker project filters, contract evidence |
 | Safety | config rejection, artifact path escape, stale attempt fencing, migration backup, unconfigured `status` refusal, dim leader argv compatibility |
+| Config discovery | global config default from any cwd, local config precedence, config-relative data/project paths |
 
 On a machine with DimAgent authenticated, the real leader smoke is required
 before release:

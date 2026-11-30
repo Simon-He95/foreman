@@ -8,6 +8,15 @@ All notable changes to Foreman are documented here. The format follows
 
 Nothing yet.
 
+## [1.7.0] - 2026-11-30
+
+### Added
+
+- Global configuration is now the default: `foreman init` writes
+  `~/.foreman.config.json`, and `foreman up`/other commands use it from any
+  directory. `foreman init --local` keeps a project-local
+  `foreman.config.json`; local config overrides the global default.
+
 ## [1.6.1] - 2026-11-29
 
 ### Fixed

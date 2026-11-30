@@ -7,7 +7,7 @@ text; this page is the reference.
 
 | Command | What it does |
 | --- | --- |
-| `foreman init` | Guided setup; writes `foreman.config.json` in the current directory (or `--cwd`). |
+| `foreman init` | Guided setup; writes the global `~/.foreman.config.json` by default. Use `--local` for a project-local config. |
 | `foreman up` | Daemon + leader loop + dashboard. Keep this process running. |
 | `foreman daemon` | Daemon only; no HTTP server. |
 | `foreman add <title> --brief ...` | Enqueue a task; optional `--model` / `--effort`. |
@@ -54,20 +54,35 @@ is also accepted as `idempotencyKey` by `POST /api/tasks`.
 
 ## Working directory
 
-`init` and `up` resolve the config, data directory, and default project from the
-current directory. `init` also registers the Foreman provider in T3 by default;
-use `--no-register` to skip that side effect, or `foreman init --register` to
-retry registration against an existing config. To operate on another directory
-without `cd`, pass `--cwd`:
+`foreman init` writes the global config `~/.foreman.config.json` by default.
+That makes `foreman up` work from any directory:
 
 ```bash
-foreman init --cwd /path/to/repo --yes --adapter t3 --leader rule
-foreman up --cwd /path/to/repo
+cd /path/to/repo
+foreman init --yes --adapter t3 --project .
+foreman up
 ```
 
-`--project` changes the task project path inside that configuration; it does not
-move the config itself. `foreman init --help` and `foreman up --help` print
-usage and do not create files or start a process.
+Resolution order is:
+
+1. `FOREMAN_CONFIG` / an explicit config path
+2. the current directory's `foreman.config.json`
+3. the global `~/.foreman.config.json`
+4. built-in defaults
+
+Relative `dataDir`, `projectPath`, and `t3Project` values resolve relative to the
+config file's directory, including for the global config. A project-local config
+overrides the global default, so use it only when that project needs different
+settings:
+
+```bash
+foreman init --local --yes --adapter mock --project .
+```
+
+`--cwd` selects a specific config directory and disables the global fallback;
+it is no longer required when a global config exists. `--project` changes the
+task project path inside that configuration. `foreman init --help` and
+`foreman up --help` print usage and do not create files or start a process.
 
 ## Global flags
 
@@ -75,6 +90,7 @@ Flags override environment variables and `foreman.config.json`. The main set:
 
 ```text
 --cwd dir
+--local
 --adapter mock|t3
 --execution local|worker
 --project name|path

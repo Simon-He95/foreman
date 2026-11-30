@@ -1,10 +1,20 @@
 # Configuration
 
-Foreman reads `foreman.config.json` from the current directory, then applies
-environment variables and CLI flags. Set `FOREMAN_CONFIG` to an absolute config
-path when a T3 `foreman` provider must target a project other than the package
-root; the ACP wrapper also resolves a relative `dataDir` against that config
-file's directory.
+Foreman resolves configuration in this order:
+
+1. `FOREMAN_CONFIG` or an explicit config path
+2. `foreman.config.json` in the current directory
+3. `~/.foreman.config.json` as the global default
+4. built-in defaults
+
+Environment variables and CLI flags override file values. Relative paths in a
+config (`dataDir`, `projectPath`, `t3Project`) resolve relative to that config
+file's directory. `foreman init` writes the global config by default; use
+`--local` for a project-local file. `--cwd` selects a specific config directory
+and disables the global fallback. `FOREMAN_GLOBAL_CONFIG` can point the global
+default at another path (useful for tests or multiple user profiles). The ACP
+wrapper also honors `FOREMAN_CONFIG` and resolves relative paths against that
+file.
 
 Start with:
 
