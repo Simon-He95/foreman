@@ -30,7 +30,7 @@ foreman init
 | `leaderMode` | `FOREMAN_LEADER` | default leader backend: `rule`, `dim`, `dima`, `codex`, `claude` |
 | `leaderProvider` | `FOREMAN_LEADER_PROVIDER` | FC provider id; defaults from `leaderMode` (`claude` → `claudeAgent`) |
 | `leaderModel` | `FOREMAN_LEADER_MODEL` | default FC model |
-| `leaderEffort` | `FOREMAN_LEADER_EFFORT` | default FC effort |
+| `leaderEffort` | `FOREMAN_LEADER_EFFORT` | default FC effort; passed to Codex/dima/T3 leaders, ignored by the `dim` CLI because it has no effort flag |
 | `leaderChoices` | `FOREMAN_LEADER_CHOICES` | optional explicit FC choices: `{provider, model, label}`; merged with T3 discovery |
 | `leaderTickMs` | `FOREMAN_LEADER_TICK_MS` | automatic wake interval |
 

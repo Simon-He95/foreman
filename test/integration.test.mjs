@@ -1971,6 +1971,38 @@ test("codex leader backend reads the final message and applies actions", async (
   }
 });
 
+test("dim leader does not pass unsupported --effort to dim exec", async () => {
+  const dir = tempDir();
+  const fakeDim = path.join(ROOT, "test", "fixtures", "fake-dim-no-effort.mjs");
+  fs.chmodSync(fakeDim, 0o755);
+  const argsFile = path.join(dir, "dim-args.json");
+  const config = testConfig(dir, {
+    leaderMode: "dim",
+    leaderEffort: "high",
+    dimBin: fakeDim,
+  });
+  const db = openDb(config.dbPath);
+  const previousArgsFile = process.env.FOREMAN_FAKE_DIM_ARGS;
+  process.env.FOREMAN_FAKE_DIM_ARGS = argsFile;
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const result = await leader.turn({ message: "现在什么情况？" });
+    assert.equal(result.fallback, false);
+    assert.equal(result.reply, "dim without effort");
+    const args = JSON.parse(fs.readFileSync(argsFile, "utf8"));
+    assert.ok(args.includes("exec"));
+    assert.ok(!args.includes("--effort"));
+  } finally {
+    if (previousArgsFile === undefined) {
+      delete process.env.FOREMAN_FAKE_DIM_ARGS;
+    } else {
+      process.env.FOREMAN_FAKE_DIM_ARGS = previousArgsFile;
+    }
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("dim leader backend runs dim exec and applies actions", async () => {
   const dir = tempDir();
   const fakeDim = path.join(ROOT, "test", "fixtures", "fake-dim.mjs");
