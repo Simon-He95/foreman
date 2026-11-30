@@ -8,6 +8,15 @@ All notable changes to Foreman are documented here. The format follows
 
 Nothing yet.
 
+## [1.6.1] - 2026-11-29
+
+### Fixed
+
+- `leaderMode: dim` no longer passes the unsupported `--effort` flag to
+  `dim exec`. DimAgent 0.5.x has no reasoning-effort CLI option, so the leader
+  now runs with the model's default effort instead of failing every turn and
+  falling back to the rule reply.
+
 ## [1.6.0] - 2026-11-29
 
 ### Added

@@ -492,10 +492,8 @@ export class Leader {
       const model = String(leaderConfig.leaderModel).trim();
       args.push("--model", model.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : model);
     }
-    const leaderEffort = normalizeEffort(leaderConfig.leaderEffort);
-    if (leaderEffort && leaderEffort !== "auto") {
-      args.push("--effort", leaderEffort);
-    }
+    // DimAgent's CLI does not expose a reasoning-effort flag. Passing one
+    // makes every leader turn fail before the model is started.
     const { code, stdout, stderr } = await run(
       this.config.dimBin,
       args,
