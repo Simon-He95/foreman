@@ -1021,10 +1021,49 @@ export class Daemon {
       }
     }
     if (task.thread_id) {
+      let stopped = null;
+      let stopError = null;
       try {
-        await this.adapterFor(task).stop(task);
+        stopped = await this.adapterFor(task).stop(task);
       } catch (error) {
+        stopError = error.message;
         this.logError(task.id, "stop", error);
+      }
+      const confirmed = Boolean(
+        stopped?.stopped === true || stopped?.missing === true,
+      );
+      if (!confirmed) {
+        const error = `cancel requested but the worker may still be live: ${stopped?.reason || stopError || "adapter did not confirm stop"} (thread ${task.thread_id}). Use Stop in T3, then retry or cancel again.`;
+        const blocked = updateTask(this.db, task.id, {
+          status: "blocked",
+          lease_until: null,
+          not_before: null,
+          error,
+          heartbeat_at: Date.now(),
+          finished_at: null,
+        });
+        appendEvent(this.db, task.id, "cancel_unconfirmed", {
+          reason,
+          threadId: task.thread_id,
+          adapterResult: stopped,
+          error: stopError,
+        });
+        appendInbox(this.db, "needs_human", task.id, {
+          title: task.title,
+          error,
+          threadId: task.thread_id,
+          adapter: task.adapter,
+        });
+        notifyMaster(
+          this.db,
+          this.config,
+          `⛔ 取消未确认：${task.title}（${task.id}）\nT3 thread 可能仍在运行：${task.thread_id}\n请在 T3 里点 Stop 后再重试或取消。`,
+          task.master_thread_id,
+        );
+        this.logger.warn(
+          `[daemon] cancel unconfirmed for ${task.id}: ${error}`,
+        );
+        return blocked;
       }
     }
     const current = getTask(this.db, task.id);

@@ -84,6 +84,23 @@ For control-plane diagnosis, the dry-run form is:
 foreman doctor --reconcile-threads
 ```
 
+## Cancel says the task is stopped but the T3 thread is still running
+
+T3 CLI 0.1.x has no `thread stop` / `thread cancel` subcommand. If a worker is
+running or waiting for input, Foreman cannot force-stop it through the CLI.
+
+The ledger must not pretend otherwise. After this fix, an unconfirmed cancel
+moves the task to `blocked` with:
+
+```text
+cancel requested but the worker may still be live ... Use Stop in T3
+```
+
+The T3 thread id is kept. Open the thread in T3, press **Stop**, then retry or
+cancel the Foreman task again. A terminal or already-missing thread can still be
+cancelled immediately. A native T3 RPC stop path may be added when the CLI/API
+exposes it.
+
 ## A task is `blocked` with “completion token was not a standalone line”
 
 The worker did not print the token on its own line. Foreman appends an
