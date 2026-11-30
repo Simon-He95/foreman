@@ -17,12 +17,13 @@ npm pack --dry-run
 npm audit --omit=dev
 ```
 
-`npm test` currently covers 79 tests, including:
+`npm test` currently covers 80 tests, including:
 
 | Area | Representative coverage |
 | --- | --- |
 | Ledger and schema | additive migrations, migration backup, newer-schema refusal, idempotency unique index |
 | Task lifecycle | enqueue, claim, lease/heartbeat, retry, cancel, resume, completion contracts, lost-thread reconciliation |
+| Cancellation truthfulness | live-thread cancel is blocked until T3 confirms stop; queued cancel still completes |
 | Verified delivery | automatic T3 review, explicit mock review, pass/fail verdicts, worktree context |
 | HTTP API | auth, Host/Origin checks, body limits, project roots, task actions, `/api/state`, `/api/setup` |
 | Idempotency | DB-level duplicate, HTTP first/duplicate response, CLI `add --idempotency-key`, dashboard-generated key |

@@ -2998,6 +2998,58 @@ test("leader turns are serialized across devices", async () => {
   }
 });
 
+test("cancel is not reported complete when the adapter cannot stop the thread", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const task = addTask(db, {
+      title: "live thread",
+      brief: "x",
+      adapter: "mock",
+      projectPath: dir,
+    });
+    updateTask(db, task.id, {
+      status: "running",
+      thread_id: "mock_live_thread",
+      started_at: Date.now() - 1000,
+      heartbeat_at: Date.now(),
+      lease_until: Date.now() + 60000,
+    });
+    const fake = {
+      leaseMs: 1000,
+      async stop() {
+        return {
+          stopped: false,
+          unsupported: true,
+          reason: "t3 thread CLI has no stop/cancel subcommand; thread is still live",
+        };
+      },
+    };
+    const daemon = new Daemon({
+      db,
+      config,
+      adapters: { mock: fake },
+      logger: quiet,
+    });
+    const blocked = await daemon.cancel(task.id);
+    assert.equal(blocked.status, "blocked");
+    assert.match(blocked.error, /worker may still be live/);
+    assert.equal(blocked.thread_id, "mock_live_thread");
+    assert.ok(
+      unconsumedInbox(db).some(
+        (item) => item.kind === "needs_human" && item.task_id === task.id,
+      ),
+    );
+    assert.ok(
+      taskEvents(db, task.id).some((event) => event.type === "cancel_unconfirmed"),
+    );
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("automatic leader turns cannot cancel or retry", async () => {
   const dir = tempDir();
   const config = testConfig(dir);

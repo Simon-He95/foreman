@@ -14,6 +14,12 @@ All notable changes to Foreman are documented here. The format follows
   `--accept`, and `reviewMode` control the policy; the reviewer can inspect the
   worker worktree and is hidden from the user's task list.
 
+### Fixed
+
+- Cancel no longer marks a task `cancelled` when the T3 CLI cannot stop a live
+  thread. The task becomes `blocked` with a clear "stop it in T3" message, and
+  the leader state stays truthful.
+
 ## [1.7.1] - 2026-11-30
 
 ### Changed
