@@ -187,8 +187,19 @@ npm run demo -- --duration 20
 foreman init
 ```
 
-向导会以 `0600` 权限写入 `foreman.config.json`，配置项目目录、`mock|t3`
-adapter、leader、provider/model、数据目录和端口，并可顺手注册 T3 provider。
+向导默认以 `0600` 权限写入全局 `~/.foreman.config.json`，配置项目目录、
+`mock|t3` adapter、leader、provider/model、数据目录和端口，并可顺手注册
+T3 provider。之后在任何目录执行 `foreman up` 都会读取这份全局配置。
+
+如果某个项目需要独立配置，再使用：
+
+```bash
+foreman init --local
+```
+
+本地 `foreman.config.json` 会覆盖全局配置。解析顺序是：`FOREMAN_CONFIG` →
+当前目录 `foreman.config.json` → 全局 `~/.foreman.config.json` → 默认值。
+相对路径 `dataDir` / `projectPath` / `t3Project` 按配置文件所在目录解析。
 
 非交互模式：
 
@@ -309,7 +320,7 @@ thread id reattach。关掉 T3 则 worker thread 也会消失。macOS 需要 24/
 
 | 命令 | 作用 |
 | --- | --- |
-| `foreman init` | 初始化向导，写 `foreman.config.json`。 |
+| `foreman init` | 初始化向导，默认写全局 `~/.foreman.config.json`；`--local` 写项目本地配置。 |
 | `foreman up` | daemon + leader + 面板。 |
 | `foreman add` / `cancel` / `retry` / `resume` | 管理任务。 |
 | `foreman status` / `ask` | 状态卡 / 一轮 leader 对话。 |
@@ -384,9 +395,9 @@ Foreman 是本地优先、但权限很高的软件：它能启动会改代码、
 
 ## 状态
 
-Foreman 目前是 **alpha**。账本、租约、重试、完成契约、mock/T3 adapter、
-面板、worker 模式和原生 Lineage 均已实现并有测试覆盖；真实 T3 + DimAgent
-路径已在维护者机器上端到端验证。
+Foreman 目前是 **1.7.x**。账本、租约、重试、完成契约、mock/T3 adapter、
+面板、worker 模式、全局默认配置和原生 Lineage 均已实现并有测试覆盖；
+真实 T3 + DimAgent 路径已在维护者机器上端到端验证。
 
 已知限制和路线图见 [docs/README.md](docs/README.md#status-and-limits) 和
 [Issues](https://github.com/Simon-He95/foreman/issues)；版本记录见
