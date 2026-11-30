@@ -61,6 +61,7 @@ import {
   resolveTaskProject,
 } from "./registry.mjs";
 import { buildStateCard, contractLabel, formatDuration, shortPath, STATUS_LABEL } from "./state.mjs";
+import { reviewModeForRequest, reviewStatusText } from "./review.mjs";
 import { checkForUpdate, currentVersion, readUpdateCache } from "./update.mjs";
 import { advertisedModelChoices } from "./leader-options.mjs";
 import { createMasterSession, masterDefaults } from "./master-session.mjs";
@@ -201,7 +202,11 @@ function decorateTask(task, config, projectNames = null) {
           : (task.finished_at || ts) - (task.started_at || task.created_at);
   return {
     ...task,
-    statusLabel: STATUS_LABEL[task.status] || task.status,
+    statusLabel:
+      task.status === "running" &&
+      ["pending", "running"].includes(task.review_state)
+        ? "验收中"
+        : STATUS_LABEL[task.status] || task.status,
     elapsed: formatDuration(elapsedMs),
     elapsedMs,
     heartbeatAge: task.heartbeat_at
@@ -211,6 +216,11 @@ function decorateTask(task, config, projectNames = null) {
     projectName: projectNames?.get(task.project_id) || null,
     projectKey: task.project_key || null,
     contractLabel: contractLabel(task),
+    reviewStatus: reviewStatusText(task),
+    reviewSummary: task.review_summary || null,
+    reviewTaskId: task.review_task_id || null,
+    reviewState: task.review_state || null,
+    reviewVerdict: task.review_verdict || null,
     target: parseTargetJson(task.target_json),
     targetSource: task.target_source || null,
     catalogRevision: task.catalog_revision || null,
@@ -907,6 +917,13 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           ? String(body.artifactContains).slice(0, 4000)
           : null;
         const requireDiff = body.requireDiff === true;
+        const acceptance = body.acceptance
+          ? String(body.acceptance).slice(0, 10000)
+          : null;
+        const reviewMode = reviewModeForRequest({
+          review: body.review === true,
+          noReview: body.noReview === true,
+        });
         const workerId = body.workerId
           ? String(body.workerId).trim().slice(0, 200)
           : null;
@@ -988,6 +1005,8 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           artifactPath: safeArtifactPath,
           artifactContains,
           requireDiff,
+          acceptance,
+          reviewMode,
         });
         const deduplicated = Boolean(idempotencyKey && task.id !== draftId);
         json(res, deduplicated ? 200 : 201, {

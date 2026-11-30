@@ -6,7 +6,13 @@ All notable changes to Foreman are documented here. The format follows
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Verified delivery gate: real T3 tasks are independently reviewed by a separate
+  thread by default. A pass completes the parent; a fail or `needs_human`
+  verdict blocks it with a structured summary. `--review` / `--no-review`,
+  `--accept`, and `reviewMode` control the policy; the reviewer can inspect the
+  worker worktree and is hidden from the user's task list.
 
 ## [1.7.1] - 2026-11-30
 

@@ -1365,6 +1365,9 @@
       if (task.contractLabel) {
         metaChildren.push(metaItem("contract", task.contractLabel));
       }
+      if (task.reviewStatus) {
+        metaChildren.push(metaItem("review", task.reviewStatus));
+      }
       const meta = el("div", { class: "meta" }, ...metaChildren);
       card.append(meta);
 
@@ -1378,6 +1381,17 @@
           el("div", { class: "outcome-body", text }),
         );
         card.append(details);
+      }
+      if (task.reviewSummary) {
+        const reviewDetails = el("details", {
+          class: `outcome${task.review_state === "passed" ? " review-ok" : " err"}`,
+        });
+        reviewDetails.open = task.review_state !== "passed";
+        reviewDetails.append(
+          el("summary", { text: `验收结论 · ${task.reviewStatus || task.review_state}` }),
+          el("div", { class: "outcome-body", text: task.reviewSummary }),
+        );
+        card.append(reviewDetails);
       }
 
       const actions = el("div", { class: "actions" });

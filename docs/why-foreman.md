@@ -27,6 +27,9 @@ Task intake can carry an idempotency key. Leases and heartbeats distinguish
 An agent ending its turn is not proof of completion. A task can require a
 completion token, a non-empty artifact, an artifact marker, or a git diff.
 Failure becomes `blocked` with the exact contract error, not a false success.
+On real T3 tasks, the verified-delivery gate adds an independent review thread
+with a `pass` / `fail` / `needs_human` verdict, so the operator gets one task
+summary instead of another thread to inspect.
 
 ### 3. One operator answer
 

@@ -30,6 +30,7 @@ Foreman 补的是你和编码 Agent UI 之间的运维层：
 - **完成推送**：终态进入 inbox 并唤醒 leader，不用反复问“跑完没有”。
 - **唯一答案**：计数和任务摘要统一由 `buildStateCard()` 生成，leader、面板、API、通知共用。
 - **完成契约**：可选 token、非空 artifact、内容标记或 git diff，避免“回复了 DONE 但没干活”。
+- **验收闭环**：真实 T3 任务默认会跑一轮独立验收；通过才 `done`，失败或需要主观判断时只留下一个 `blocked` 任务和结论，不需要你逐个打开 thread。详见 [验收门](docs/review-gate.md)。
 - **可选的 T3 Lineage**：子任务可以在 T3 的 Lineage 里查看，方便调试；但“一个会话”体验不依赖逐个打开 thread。
 
 ### 为什么是一个会话
@@ -85,6 +86,7 @@ Foreman 刻意不重造这些原语，只补“持续到来的动态工作”所
 | “任务 X 到底发生了什么？” | 打开 child thread 自己读 | 直接问主会话；它查询账本后在同一会话回答 |
 | 一批任务怎么选模型？ | 每个 thread 单独选 | 按难度/类别集中路由，也支持单任务覆盖 |
 | 怎么确认 worker 真的完成？ | 看 thread/run | 可选完成契约：token、artifact、内容标记或 git diff |
+| 怎么确认交付的是对的东西？ | 自己看 diff/thread 判断 | 独立验收给出 `pass` / `fail` / `needs_human`，并保留证据 |
 | 真正的 UI 是什么？ | Thread/worker UI | 主会话；Dashboard 是二级运维面，worker thread 只是调试细节 |
 
 **分工**
@@ -102,7 +104,7 @@ Foreman 刻意不重造这些原语，只补“持续到来的动态工作”所
 2. **账本是真相。** 状态、结果、失败和细节从 SQLite 读取，不靠模型记忆或 thread 列表重建。
 3. **查询优于开 thread。** 状态卡只有摘要时，主会话向账本做有界任务查询或 `chat:` 对话查询，然后在同一个会话里回答。
 4. **动态任务排队，确定性任务交给 T3。** Foreman 负责优先级、租约、重试、恢复和路由；T3 负责 agent runtime 和原生 workflows。
-5. **契约是证据，不是证明。** 可以要求 token、artifact 或 diff；语义正确性仍需人判断。
+5. **契约是证据，不是证明。** 可以要求 token、artifact 或 diff；验收门再在其上加一层独立的语义验收。
 6. **T3 Lineage 是可选项。** 它是调试视图，不是 one-session 体验。
 
 所以 Foreman 既不是“再加一层编排”，也不是 T3 的替代品；它是人和 agent 集群之间的
@@ -339,6 +341,24 @@ thread id reattach。关掉 T3 则 worker thread 也会消失。macOS 需要 24/
 完整命令和 flag 见 [Commands](docs/commands.md) 与
 [配置](docs/configuration.md)。
 
+## 验收闭环
+
+真实 T3 任务默认会经过独立验收：reviewer 拿到 brief、`--accept` 标准、
+worker 结果和 worker worktree，输出 `pass`、`fail` 或 `needs_human`。通过才
+完成；失败或需要人工判断时，只留下一个 `blocked` 任务和简短的验收结论。
+验收子任务不进入用户任务列表，但完整保留在账本里供审计。
+
+```bash
+foreman add "修复 flaky login 测试" \
+  --brief "定位竞态并补回归测试" \
+  --accept "该测试连续跑 20 次稳定；不修改无关文件"
+```
+
+琐碎任务用 `--no-review`；mock/trial 想强制验收用 `--review`；全局可用
+`reviewMode=off|auto|always` 控制，`auto` 默认只验收 T3 任务。reviewer 的
+provider/model 可用 `reviewProvider` / `reviewModel` / `reviewEffort` 固定。
+详见 [验收门](docs/review-gate.md)。
+
 ## 模型与 effort
 
 任务可以单独指定模型和思考等级；不指定时 leader 按难度选择 fast /
@@ -375,6 +395,7 @@ provider/model/effort/project，按 T3 catalog 快照校验路由，可为
 - [文档索引](docs/README.md)
 - [快速开始](docs/quickstart.md)
 - [核心概念](docs/concepts.md)
+- [验收门](docs/review-gate.md)
 - [配置](docs/configuration.md)
 - [原生 Lineage](docs/native-lineage.md)
 - [模型与 effort](docs/models-and-effort.md)

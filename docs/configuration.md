@@ -43,6 +43,8 @@ foreman init
 | `leaderEffort` | `FOREMAN_LEADER_EFFORT` | default FC effort; passed to Codex/dima/T3 leaders, ignored by the `dim` CLI because it has no effort flag |
 | `leaderChoices` | `FOREMAN_LEADER_CHOICES` | optional explicit FC choices: `{provider, model, label}`; merged with T3 discovery |
 | `leaderTickMs` | `FOREMAN_LEADER_TICK_MS` | automatic wake interval |
+| `reviewMode` | `FOREMAN_REVIEW_MODE` | `off`, `auto` (default; T3 tasks), or `always` |
+| `reviewProvider` / `reviewModel` / `reviewEffort` | `FOREMAN_REVIEW_PROVIDER` / `FOREMAN_REVIEW_MODEL` / `FOREMAN_REVIEW_EFFORT` | optional independent reviewer target; defaults to the worker target |
 
 ## T3
 

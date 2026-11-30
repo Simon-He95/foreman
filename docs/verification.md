@@ -17,12 +17,13 @@ npm pack --dry-run
 npm audit --omit=dev
 ```
 
-`npm test` currently covers 76 tests, including:
+`npm test` currently covers 79 tests, including:
 
 | Area | Representative coverage |
 | --- | --- |
 | Ledger and schema | additive migrations, migration backup, newer-schema refusal, idempotency unique index |
 | Task lifecycle | enqueue, claim, lease/heartbeat, retry, cancel, resume, completion contracts, lost-thread reconciliation |
+| Verified delivery | automatic T3 review, explicit mock review, pass/fail verdicts, worktree context |
 | HTTP API | auth, Host/Origin checks, body limits, project roots, task actions, `/api/state`, `/api/setup` |
 | Idempotency | DB-level duplicate, HTTP first/duplicate response, CLI `add --idempotency-key`, dashboard-generated key |
 | Observability | `/api/health` readiness, `/api/metrics` counters/latencies, `doctor --json` shape and optional checks |
@@ -129,6 +130,18 @@ This validates the real T3 server, provider registration, ACP bridge,
 `/api/ask`, rule-leader fallback, and notification delivery. It does not claim
 that every provider (Codex/Claude/dima) is authenticated and configured on every
 machine; those are provider-specific setups.
+
+### Verified delivery gate
+
+A real T3 read-only task was run through the review gate on 2026-11-30:
+
+- worker reply: `OK`;
+- review verdict: `pass`;
+- reviewer verified `git status --porcelain` was empty;
+- the parent became `done` and the review task stayed out of the user task list.
+
+This validates the separate review thread, worktree context, JSON verdict, and
+parent completion path against a real T3 server.
 
 ## Mock and release smoke
 

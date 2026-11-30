@@ -2330,6 +2330,186 @@ test("artifact contract passes and token contract blocks a worker that ends with
   }
 });
 
+test("independent review gate completes the parent only after a pass", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const task = addTask(db, {
+      title: "reviewed delivery",
+      brief: "duration=50ms",
+      adapter: "mock",
+      projectPath: dir,
+      reviewMode: "on",
+      acceptance: "the worker result is present",
+    });
+    const daemon = new Daemon({
+      db,
+      config,
+      adapters: createAdapterRegistry(config),
+      logger: quiet,
+    });
+    await daemon.start();
+    await waitFor(() => {
+      const current = getTask(db, task.id);
+      return current.status === "done" ? current : null;
+    });
+    await daemon.stop();
+
+    const done = getTask(db, task.id);
+    assert.equal(done.review_state, "passed");
+    assert.equal(done.review_verdict, "pass");
+    assert.ok(done.review_task_id);
+    const review = getTask(db, done.review_task_id);
+    assert.equal(review.review_of, task.id);
+    assert.equal(review.status, "done");
+    assert.match(review.brief, /the worker result is present/);
+    assert.match(review.result, /"verdict":"pass"/);
+    assert.ok(
+      unconsumedInbox(db).some(
+        (item) =>
+          item.kind === "task_completed" &&
+          item.task_id === task.id &&
+          item.payload.review?.verdict === "pass",
+      ),
+    );
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a failed independent review blocks the parent with findings", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const task = addTask(db, {
+      title: "reviewed failure",
+      brief: "duration=50ms REVIEW_FAIL",
+      adapter: "mock",
+      projectPath: dir,
+      reviewMode: "on",
+    });
+    const daemon = new Daemon({
+      db,
+      config,
+      adapters: createAdapterRegistry(config),
+      logger: quiet,
+    });
+    await daemon.start();
+    await waitFor(() => {
+      const current = getTask(db, task.id);
+      return ["done", "blocked"].includes(current.status) ? current : null;
+    });
+    await daemon.stop();
+
+    const blocked = getTask(db, task.id);
+    assert.equal(blocked.status, "blocked");
+    assert.equal(blocked.review_state, "failed");
+    assert.equal(blocked.review_verdict, "fail");
+    assert.match(blocked.error, /review failed/);
+    assert.throws(() => daemon.resume(task.id), /review-blocked/);
+    const retried = daemon.retry(task.id);
+    assert.equal(retried.status, "queued");
+    assert.equal(retried.review_state, null);
+    assert.equal(retried.review_task_id, null);
+    assert.ok(
+      unconsumedInbox(db).some(
+        (item) =>
+          item.kind === "needs_human" &&
+          item.task_id === task.id &&
+          item.payload.review?.verdict === "fail",
+      ),
+    );
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test("auto review covers T3 tasks and keeps the worker worktree in the brief", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, {
+    adapter: "t3",
+    reviewMode: "auto",
+    concurrency: 3,
+  });
+  const db = openDb(config.dbPath);
+  const seen = [];
+  const fakeT3 = {
+    leaseMs: 1000,
+    async start(task) {
+      seen.push(task);
+      return {
+        threadId: task.review_of ? "review-thread" : "worker-thread",
+      };
+    },
+    async poll(task) {
+      if (task.review_of) {
+        return {
+          state: "done",
+          result: JSON.stringify({
+            verdict: "pass",
+            summary: "independent review passed",
+            criteria: [],
+            findings: [],
+          }),
+        };
+      }
+      return {
+        state: "done",
+        result: "worker delivered the change",
+        raw: { worktreePath: "/tmp/worker-worktree", branch: "feat/review" },
+      };
+    },
+  };
+  try {
+    const task = addTask(db, {
+      title: "auto reviewed",
+      brief: "change the thing",
+      adapter: "t3",
+      projectPath: dir,
+    });
+    const daemon = new Daemon({
+      db,
+      config,
+      adapters: { t3: fakeT3 },
+      logger: quiet,
+    });
+    await daemon.start();
+    await waitFor(() => {
+      const current = getTask(db, task.id);
+      return current.status === "done" && current.review_state === "passed"
+        ? current
+        : null;
+    });
+    await daemon.stop();
+
+    const done = getTask(db, task.id);
+    assert.equal(done.review_state, "passed");
+    assert.equal(done.worktree_path, "/tmp/worker-worktree");
+    assert.equal(done.worktree_branch, "feat/review");
+    assert.equal(
+      dashboardTasks(db).some((item) => item.id === done.review_task_id),
+      false,
+    );
+    assert.equal(counts(db).total, 1);
+    const card = buildStateCard(db, config);
+    assert.doesNotMatch(card, /Review: auto reviewed/);
+    assert.match(card, /验收通过/);
+    const reviewStart = seen.find((item) => item.review_of === task.id);
+    assert.ok(reviewStart);
+    assert.match(reviewStart.brief, /\/tmp\/worker-worktree/);
+    assert.match(reviewStart.brief, /independent acceptance reviewer/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
 test("non-loopback host generates a reusable 0600 access token", () => {
   const dir = tempDir();
   try {

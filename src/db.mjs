@@ -59,6 +59,17 @@ CREATE TABLE IF NOT EXISTS tasks (
   artifact_path TEXT,
   artifact_contains TEXT,
   require_diff INTEGER NOT NULL DEFAULT 0,
+  acceptance TEXT,
+  review_mode TEXT,
+  review_of TEXT,
+  review_state TEXT,
+  review_verdict TEXT,
+  review_summary TEXT,
+  review_result TEXT,
+  review_task_id TEXT,
+  review_thread_id TEXT,
+  worktree_path TEXT,
+  worktree_branch TEXT,
   thread_id TEXT,
   thread_link TEXT,
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -149,6 +160,17 @@ const TASK_FIELDS = new Set([
   "artifact_path",
   "artifact_contains",
   "require_diff",
+  "acceptance",
+  "review_mode",
+  "review_of",
+  "review_state",
+  "review_verdict",
+  "review_summary",
+  "review_result",
+  "review_task_id",
+  "review_thread_id",
+  "worktree_path",
+  "worktree_branch",
   "thread_id",
   "thread_link",
   "attempts",
@@ -170,7 +192,7 @@ function ensureColumn(db, table, column, definition) {
   }
 }
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 // Additive migrations only. The schema is created with CREATE IF NOT EXISTS,
 // then each migration brings older ledgers up to the current shape. Never
@@ -230,6 +252,29 @@ const MIGRATIONS = [
       ensureColumn(db, "tasks", "idempotency_key", "TEXT");
       db.exec(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_idempotency ON tasks(project_key, idempotency_key) WHERE idempotency_key IS NOT NULL",
+      );
+    },
+  },
+  {
+    version: 7,
+    up(db) {
+      for (const [column, definition] of [
+        ["acceptance", "TEXT"],
+        ["review_mode", "TEXT"],
+        ["review_of", "TEXT"],
+        ["review_state", "TEXT"],
+        ["review_verdict", "TEXT"],
+        ["review_summary", "TEXT"],
+        ["review_result", "TEXT"],
+        ["review_task_id", "TEXT"],
+        ["review_thread_id", "TEXT"],
+        ["worktree_path", "TEXT"],
+        ["worktree_branch", "TEXT"],
+      ]) {
+        ensureColumn(db, "tasks", column, definition);
+      }
+      db.exec(
+        "CREATE INDEX IF NOT EXISTS idx_tasks_review_of ON tasks(review_of)",
       );
     },
   },
@@ -336,12 +381,12 @@ export function listTasks(db, { status, limit = 200 } = {}) {
 export function dashboardTasks(db, { terminalLimit = 200 } = {}) {
   const active = db
     .prepare(
-      "SELECT * FROM tasks WHERE status IN ('queued', 'running', 'blocked') ORDER BY priority DESC, created_at ASC",
+      "SELECT * FROM tasks WHERE status IN ('queued', 'running', 'blocked') AND review_of IS NULL ORDER BY priority DESC, created_at ASC",
     )
     .all();
   const recent = db
     .prepare(
-      "SELECT * FROM tasks WHERE status NOT IN ('queued', 'running', 'blocked') ORDER BY COALESCE(finished_at, updated_at) DESC LIMIT ?",
+      "SELECT * FROM tasks WHERE status NOT IN ('queued', 'running', 'blocked') AND review_of IS NULL ORDER BY COALESCE(finished_at, updated_at) DESC LIMIT ?",
     )
     .all(terminalLimit);
   return [...active, ...recent];
@@ -352,7 +397,7 @@ export function recentTerminalTasks(db, statuses, limit = 12) {
   const marks = statuses.map(() => "?").join(", ");
   return db
     .prepare(
-      `SELECT * FROM tasks WHERE status IN (${marks})
+      `SELECT * FROM tasks WHERE status IN (${marks}) AND review_of IS NULL
        ORDER BY COALESCE(finished_at, updated_at) DESC LIMIT ?`,
     )
     .all(...statuses, limit);
@@ -590,6 +635,41 @@ export function addTask(db, input) {
     input.reasoningValue ||
     targetPlan?.reasoning?.value ||
     null;
+  const acceptance = input.acceptance
+    ? String(input.acceptance).slice(0, 10000)
+    : null;
+  const reviewMode = ["on", "off", "auto"].includes(
+    String(input.reviewMode || "").toLowerCase(),
+  )
+    ? String(input.reviewMode).toLowerCase()
+    : null;
+  const reviewOf = input.reviewOf
+    ? String(input.reviewOf).trim().slice(0, 120)
+    : null;
+  const reviewState = input.reviewState
+    ? String(input.reviewState).trim().slice(0, 40)
+    : null;
+  const reviewVerdict = input.reviewVerdict
+    ? String(input.reviewVerdict).trim().slice(0, 40)
+    : null;
+  const reviewSummary = input.reviewSummary
+    ? String(input.reviewSummary).slice(0, 8000)
+    : null;
+  const reviewResult = input.reviewResult
+    ? String(input.reviewResult).slice(0, 64000)
+    : null;
+  const reviewTaskId = input.reviewTaskId
+    ? String(input.reviewTaskId).trim().slice(0, 120)
+    : null;
+  const reviewThreadId = input.reviewThreadId
+    ? String(input.reviewThreadId).trim().slice(0, 300)
+    : null;
+  const worktreePath = input.worktreePath
+    ? String(input.worktreePath).trim().slice(0, 1000)
+    : null;
+  const worktreeBranch = input.worktreeBranch
+    ? String(input.worktreeBranch).trim().slice(0, 300)
+    : null;
   if (idempotencyKey) {
     const existing = findTaskByIdempotencyKey(db, projectKey, idempotencyKey);
     if (existing) {
@@ -612,10 +692,12 @@ export function addTask(db, input) {
         (id, parent_id, master_thread_id, idempotency_key, title, brief, status, priority, adapter, project_id,
          project_path, project_key, worker_id, permission_mode, provider, model, effort, target_json,
          catalog_revision, target_source, reasoning_option, reasoning_value, completion_token, artifact_path,
-         artifact_contains, require_diff, thread_id, attempts, max_attempts,
+         artifact_contains, require_diff, acceptance, review_mode, review_of, review_state,
+         review_verdict, review_summary, review_result, review_task_id, review_thread_id,
+         worktree_path, worktree_branch, thread_id, attempts, max_attempts,
          lease_until, not_before, heartbeat_at, last_polled_at, result, error,
          created_at, updated_at, started_at, finished_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?,
+       VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?,
                NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, NULL, NULL)`,
     ).run(
       id,
@@ -643,6 +725,17 @@ export function addTask(db, input) {
       artifactPath,
       artifactContains,
       input.requireDiff ? 1 : 0,
+      acceptance,
+      reviewMode,
+      reviewOf,
+      reviewState,
+      reviewVerdict,
+      reviewSummary,
+      reviewResult,
+      reviewTaskId,
+      reviewThreadId,
+      worktreePath,
+      worktreeBranch,
       Math.max(1, Math.min(10, Number(input.maxAttempts) || 2)),
       ts,
       ts,
@@ -754,11 +847,16 @@ export function updateTask(db, id, patch) {
 export function counts(db) {
   const out = Object.fromEntries(STATUSES.map((status) => [status, 0]));
   for (const row of db
-    .prepare("SELECT status, COUNT(*) AS count FROM tasks GROUP BY status")
+    .prepare(
+      "SELECT status, COUNT(*) AS count FROM tasks WHERE review_of IS NULL GROUP BY status",
+    )
     .all()) {
     out[row.status] = Number(row.count);
   }
-  out.total = Object.values(out).reduce((a, b) => a + b, 0);
+  const total = db
+    .prepare("SELECT COUNT(*) AS count FROM tasks WHERE review_of IS NULL")
+    .get()?.count;
+  out.total = Number(total) || 0;
   return out;
 }
 

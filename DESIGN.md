@@ -27,7 +27,8 @@ concepts see [docs/concepts.md](docs/concepts.md); for setup see
    event trail on demand inside the same conversation.
 3. **A completion is a fact, not a message.** A worker ending its turn is not
    proof that work is done. Terminal states append an inbox event; optional
-   contracts add machine-checkable evidence.
+   contracts add machine-checkable evidence. The verified-delivery gate adds an
+   independent semantic review when the task deserves one.
 4. **Silence is not success.** Every running task has a lease and a heartbeat.
    A missing heartbeat is reconciled. A missing T3 thread is marked `lost`
    rather than silently restarted; terminal thread references are cleaned in
@@ -211,8 +212,8 @@ Foreman is not:
 - a workflow engine that infers arbitrary graphs from natural language
 - a replacement for T3 Workflows; deterministic pipelines, schedules, webhooks,
   and approvals stay in T3, while Foreman manages the dynamic queue around them
-- a promise that a worker solved the semantic problem correctly; contracts are
-  evidence, not proof
+- a promise that a worker solved the semantic problem correctly; completion
+  contracts and the verified-delivery gate are evidence, not proof
 
 ## Tradeoffs we accept for 1.x
 
