@@ -24,16 +24,16 @@ The normal release is one command:
 npm run release
 ```
 
-For the prepared 1.6.0 GA-hardening release, use the explicit one-command path
-from a clean `main`:
+For the prepared 1.6.1 patch release, use the explicit one-command path from a
+clean `main`:
 
 ```bash
-npm run release -- --release 1.6.0
+npm run release -- --release 1.6.1
 ```
 
 `bumpp` asks whether this is patch / minor / major / custom. The script then
 checks a clean `main`, runs tests, bumps `package.json` / `package-lock.json`,
-verifies the `[1.6.0]` CHANGELOG section, publishes to npm, verifies the
+verifies the `[1.6.1]` CHANGELOG section, publishes to npm, verifies the
 registry, then commits, tags, and pushes.
 
 By default the script uses npm's **web/security-key 2FA** flow. npm opens its

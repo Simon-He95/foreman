@@ -17,7 +17,7 @@ npm pack --dry-run
 npm audit --omit=dev
 ```
 
-`npm test` currently covers 74 tests, including:
+`npm test` currently covers 75 tests, including:
 
 | Area | Representative coverage |
 | --- | --- |
@@ -29,7 +29,7 @@ npm audit --omit=dev
 | Master behavior | cross-master concurrent turns, stale-FC handling under `leaderMode: rule`, no-catalog rejection, T3 session reuse |
 | Notifications | synchronous delivery success/failure and fire-and-forget routing |
 | Workers | same-host claim/complete, restart reattach, worker project filters, contract evidence |
-| Safety | config rejection, artifact path escape, stale attempt fencing, migration backup, unconfigured `status` refusal |
+| Safety | config rejection, artifact path escape, stale attempt fencing, migration backup, unconfigured `status` refusal, dim leader argv compatibility |
 
 `npm run demo:resilience` is the deterministic 90-second proof of the
 operator promises: duplicate intake, contract rejection, and control-plane
