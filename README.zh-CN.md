@@ -396,6 +396,7 @@ provider/model/effort/project，按 T3 catalog 快照校验路由，可为
 - [快速开始](docs/quickstart.md)
 - [核心概念](docs/concepts.md)
 - [验收门](docs/review-gate.md)
+- [工作区隔离](docs/workspaces.md)
 - [配置](docs/configuration.md)
 - [原生 Lineage](docs/native-lineage.md)
 - [模型与 effort](docs/models-and-effort.md)

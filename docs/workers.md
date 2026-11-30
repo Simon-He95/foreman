@@ -66,9 +66,15 @@ the worker project filter.
 
 ## Worktree behavior
 
-For artifact/diff completion contracts, Foreman disables the T3 worktree so the
-contract is checked against the real project path. Otherwise configure
-`t3Worktree` as needed.
+Today the T3 adapter follows `t3Worktree`; artifact/diff contracts force the main
+checkout so the contract can be checked against `project_path`. That is a
+limitation, not the target design.
+
+The target is a control-plane workspace policy: code tasks use isolated
+worktrees, dirty main checkouts use an untouched snapshot worktree, and
+artifact/diff/review checks use the recorded workspace. See
+[workspace isolation](workspaces.md) for the decision matrix, snapshot approach,
+failure modes, and acceptance tests.
 
 ## Drain / revoke
 
