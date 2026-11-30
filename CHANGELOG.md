@@ -6,6 +6,10 @@ All notable changes to Foreman are documented here. The format follows
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [1.7.1] - 2026-11-30
+
 ### Changed
 
 - `foreman init` now defaults to the T3 adapter and the current directory. Use
