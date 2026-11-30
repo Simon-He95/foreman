@@ -47,6 +47,10 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   the leader, dashboard, API, and notifications.
 - **Proof of work** — optional completion contracts: a token, a non-empty
   artifact, an artifact marker, or a git diff.
+- **Verified delivery** — real T3 tasks get an independent acceptance review by
+  default. A pass becomes `done`; a fail or subjective outcome becomes one
+  `blocked` task with a summary and findings, not another thread for you to read.
+  See [the review gate](docs/review-gate.md).
 - **Optional T3 lineage** — child threads can show up in T3's Lineage view for
   debugging, but the one-session experience does not depend on navigating them.
 
@@ -89,6 +93,7 @@ for work that arrives continuously and does not fit a fixed pipeline:
 | How do I ask “what exactly happened in task X?” | Open the child thread and read it | Ask the master; it performs a bounded ledger lookup and answers in the same session |
 | How do I choose models for a batch of work? | Per-thread model selection | Central routes by difficulty/category, with explicit per-task overrides |
 | How do I know the worker actually finished? | Inspect the thread/run | Optional completion contracts: token, artifact, artifact marker, or git diff |
+| How do I know it delivered the right thing? | Read the diff/thread and judge | Independent acceptance review with `pass` / `fail` / `needs_human`, plus the evidence trail |
 | What is the UI? | The thread/worker UI | The master session; the dashboard is a secondary ops surface, and worker threads are debug details |
 
 **Division of labor**
@@ -114,7 +119,7 @@ not have to manage the thread list.
 4. **Dynamic work is queued; deterministic work is delegated.** Foreman owns priority,
    leases, retries, recovery, and routing. T3 owns the agent runtime and native workflows.
 5. **Contracts are evidence, not proof.** A completion can require a token, artifact,
-   or diff; semantic correctness still needs human judgment.
+   or diff; the verified-delivery gate adds independent semantic acceptance on top.
 6. **T3 lineage is optional.** It is a debugging view, not the one-session UX.
 
 This is why Foreman is neither “another orchestration layer” nor a T3 replacement. It is
@@ -386,6 +391,25 @@ lineage is the T3 path for a task, not a second runtime. See
 The common commands are `init`, `up`, `add`, `status`, `ask`, and `master`.
 Full command/flag reference: [docs/commands.md](docs/commands.md).
 
+## Verified delivery
+
+Real T3 tasks get an independent acceptance review by default. The reviewer
+gets the brief, `--accept` criteria, worker result, and worker worktree, then
+returns `pass`, `fail`, or `needs_human`. A pass completes the parent; the other
+two leave one blocked task with a concise finding summary. Review children are
+hidden from the user task list and remain in the ledger for audit.
+
+```bash
+foreman add "Fix the flaky login test" \
+  --brief "Find the race and add a regression test" \
+  --accept "the flaky test passes 20 runs; no unrelated files change"
+```
+
+Use `--no-review` for trivial work, `--review` to force a mock/trial review, or
+set `reviewMode` to `off`, `auto` (default for T3), or `always`. The reviewer
+can be pinned with `reviewProvider` / `reviewModel` / `reviewEffort`. See
+[the verified delivery gate](docs/review-gate.md).
+
 ## Models and effort
 
 The leader chooses a tier: simple lookup and ordinary work use the fast model,
@@ -435,6 +459,7 @@ a task starts. Restart T3 after adding a provider/model so its cache refreshes.
 - [Docs index](docs/README.md)
 - [Quickstart](docs/quickstart.md)
 - [Concepts](docs/concepts.md)
+- [Verified delivery gate](docs/review-gate.md)
 - [Configuration](docs/configuration.md)
 - [Native lineage](docs/native-lineage.md)
 - [Models and effort](docs/models-and-effort.md)

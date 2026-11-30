@@ -276,7 +276,9 @@ export class T3Adapter {
   async start(task) {
     const project = task.project_path || this.projectPath;
     const needsMainTree = Boolean(
-      task.artifact_path || Number(task.require_diff || 0) === 1,
+      task.artifact_path ||
+        Number(task.require_diff || 0) === 1 ||
+        task.review_of,
     );
     const buildArgs = () => {
       const args = ["thread", "start"];

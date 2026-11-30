@@ -80,6 +80,15 @@ A contract is a safety check, not proof of semantic correctness. If a worker
 returns a good result without the token, the task is marked `blocked`, not
 `done`.
 
+## Verified delivery gate
+
+For real T3 tasks, Foreman can launch a separate review thread after the worker
+finishes. The reviewer gets the original brief, optional `--accept` criteria,
+the worker result, and the worker worktree path. It returns `pass`, `fail`, or
+`needs_human`; only `pass` completes the parent. Review children are hidden from
+the user task list but remain in the ledger. See
+[review-gate.md](review-gate.md).
+
 ## Notifications
 
 Terminal states are pushed with `t3 thread send` to the bound master:

@@ -113,9 +113,18 @@ want to skip that. Running plain `foreman init` is enough: adapter, project,
 leader, data directory, and port all default to the T3/current-directory/rule/
 global-data/3777 values. To pin a specific target, add `--provider <provider-id>
 --model <model-slug>`; if it is not advertised by T3, init fails instead of
-writing a broken config. `--leader rule` keeps the leader independent of a
+writing a broken config.
+
+`--leader rule` keeps the leader independent of a
 provider; add `--leader <mode> --leader-model <model>` only when that provider is
 available. If you omit `--yes`, the wizard offers the same choices.
+
+Real T3 tasks now go through the **verified delivery gate** by default: a separate
+review thread checks the result against the brief, the worker worktree, and any
+`--accept` criteria. Pass becomes `done`; fail or `needs_human` becomes one
+`blocked` task with the reviewer summary. Use `--no-review`, `--review`, or
+`reviewMode` when you need a different policy; see
+[the review gate](review-gate.md).
 
 From a source checkout, `npm run t3:register-foreman` is equivalent to the
 registration part. If you use DimAgent as the worker, also run

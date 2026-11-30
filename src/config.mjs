@@ -340,6 +340,16 @@ export function loadConfig(overrides = {}) {
       pick("leaderTimeoutMs", "FOREMAN_LEADER_TIMEOUT_MS", 120000),
       120000,
     ),
+    reviewMode: String(
+      pick("reviewMode", "FOREMAN_REVIEW_MODE", "auto"),
+    ).toLowerCase(),
+    reviewProvider: pick(
+      "reviewProvider",
+      "FOREMAN_REVIEW_PROVIDER",
+      null,
+    ),
+    reviewModel: pick("reviewModel", "FOREMAN_REVIEW_MODEL", null),
+    reviewEffort: pick("reviewEffort", "FOREMAN_REVIEW_EFFORT", null),
     claudeBin: resolveClaudeBin(
       cwd,
       pick("claudeBin", "FOREMAN_CLAUDE_BIN", null),
@@ -436,6 +446,11 @@ export function loadConfig(overrides = {}) {
       `unknown leader mode: ${config.leaderMode} (use rule, claude, codex, dim, dima, or t3)`,
     );
   }
+  if (!["off", "auto", "always"].includes(config.reviewMode)) {
+    throw new Error(
+      `unknown review mode: ${config.reviewMode} (use off, auto, or always)`,
+    );
+  }
 
   return config;
 }
@@ -465,6 +480,10 @@ export function publicConfig(config) {
     leaderModel,
     leaderEffort,
     leaderAutoDestructive,
+    reviewMode,
+    reviewProvider,
+    reviewModel,
+    reviewEffort,
     claudeBin,
     codexBin,
     codexModel,
@@ -516,6 +535,10 @@ export function publicConfig(config) {
     leaderModel,
     leaderEffort,
     leaderAutoDestructive,
+    reviewMode,
+    reviewProvider,
+    reviewModel,
+    reviewEffort,
     claudeBin,
     codexBin,
     codexModel,

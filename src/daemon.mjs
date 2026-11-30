@@ -1,4 +1,5 @@
 import {
+  addTask,
   appendEvent,
   appendInbox,
   getMasterFc,
@@ -9,6 +10,11 @@ import {
   updateTask,
 } from "./db.mjs";
 import { hasContract, verifyContract } from "./contract.mjs";
+import {
+  buildReviewBrief,
+  parseReviewResult,
+  shouldReviewTask,
+} from "./review.mjs";
 import {
   assertT3ProviderId,
   mergeModelRoutes,
@@ -33,6 +39,24 @@ const THREAD_RECONCILE_INTERVAL_MS = 15 * 60 * 1000;
 const THREAD_RECONCILE_BOOT_DELAY_MS = 8000;
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const UPDATE_CHECK_BOOT_DELAY_MS = 6000;
+
+function isAwaitingReview(task) {
+  return Boolean(
+    task &&
+      !task.review_of &&
+      task.review_task_id &&
+      ["pending", "running"].includes(task.review_state),
+  );
+}
+
+function reviewWorktree(outcome) {
+  const raw = outcome?.raw;
+  const thread = raw?.thread && typeof raw.thread === "object" ? raw.thread : raw;
+  return {
+    worktreePath: thread?.worktreePath ? String(thread.worktreePath) : null,
+    worktreeBranch: thread?.branch ? String(thread.branch) : null,
+  };
+}
 
 export class Daemon {
   constructor({ db, config, adapters, logger = console }) {
@@ -252,6 +276,7 @@ export class Daemon {
     if (running.length === 0) return;
     this.logger.info(`[daemon] reconcile ${running.length} running task(s) (${reason})`);
     for (const task of running) {
+      if (isAwaitingReview(task)) continue;
       if (!task.thread_id) {
         await this.finalizeBlocked(
           task,
@@ -311,6 +336,7 @@ export class Daemon {
 
   async pollRunning() {
     for (const task of runningTasks(this.db)) {
+      if (isAwaitingReview(task)) continue;
       if (this.config.executionMode === "worker" && task.worker_id) {
         continue;
       }
@@ -379,7 +405,9 @@ export class Daemon {
 
   async claimQueued() {
     if (this.config.executionMode === "worker") return;
-    const running = runningTasks(this.db).length;
+    const running = runningTasks(this.db).filter(
+      (task) => !isAwaitingReview(task),
+    ).length;
     const slots = Math.max(0, this.config.concurrency - running);
     if (slots === 0) return;
     const queued = queuedTasks(this.db, slots);
@@ -429,7 +457,21 @@ export class Daemon {
           threadLink: started.link || null,
           adapter: task.adapter,
         });
-        if (started.link) {
+        if (task.review_of) {
+          const parent = getTask(this.db, task.review_of);
+          if (parent) {
+            updateTask(this.db, parent.id, {
+              review_state: "running",
+              review_thread_id: started.threadId,
+              heartbeat_at: Date.now(),
+            });
+            appendEvent(this.db, parent.id, "review_started", {
+              reviewTaskId: task.id,
+              threadId: started.threadId,
+            });
+          }
+        }
+        if (started.link && !task.review_of) {
           const model = task.model ? String(task.model) : null;
           notifyMaster(
             this.db,
@@ -557,6 +599,35 @@ export class Daemon {
       `⚠️ 任务「${fresh.title}」的 T3 thread 已消失，已标记为失联；未自动重开。`,
       fresh.master_thread_id,
     );
+    if (fresh.review_of) {
+      const parent = getTask(this.db, fresh.review_of);
+      if (parent && !["done", "failed", "cancelled"].includes(parent.status)) {
+        const reasonText = `review worker lost: ${why}`;
+        updateTask(this.db, parent.id, {
+          status: "blocked",
+          error: reasonText,
+          review_state: "needs_human",
+          review_summary: reasonText,
+          review_task_id: fresh.id,
+          review_thread_id: fresh.thread_id || null,
+          lease_until: null,
+          not_before: null,
+          heartbeat_at: Date.now(),
+          last_polled_at: Date.now(),
+          finished_at: null,
+        });
+        appendEvent(this.db, parent.id, "review_blocked", {
+          reviewTaskId: fresh.id,
+          reason: reasonText,
+        });
+        notifyMaster(
+          this.db,
+          this.config,
+          `⛔ 验收线程失联：${parent.title}（${parent.id}）\n${reasonText}\n审查线程：${fresh.id}`,
+          parent.master_thread_id,
+        );
+      }
+    }
     return updated;
   }
 
@@ -564,9 +635,234 @@ export class Daemon {
     await this.finalize(task, { state: "blocked", error: reason });
   }
 
+  async queueReview(fresh, outcome) {
+    const ts = Date.now();
+    const worktree = reviewWorktree(outcome);
+    const reviewed = {
+      ...fresh,
+      result: asText(outcome.result),
+      worktree_path: worktree.worktreePath,
+      worktree_branch: worktree.worktreeBranch,
+    };
+    let review;
+    try {
+      review = addTask(this.db, {
+        title: `Review: ${fresh.title}`.slice(0, 200),
+        brief: buildReviewBrief(reviewed),
+        adapter: fresh.adapter,
+        projectPath: fresh.project_path,
+        projectKey: fresh.project_key,
+        projectId: fresh.project_id,
+        masterThreadId: fresh.master_thread_id,
+        parentId: fresh.id,
+        reviewOf: fresh.id,
+        reviewMode: "off",
+        reviewState: "queued",
+        provider: this.config.reviewProvider || fresh.provider,
+        model: this.config.reviewModel || fresh.model,
+        effort: this.config.reviewEffort || fresh.effort,
+        maxAttempts: 1,
+        idempotencyKey: `review:${fresh.id}:${fresh.attempts || 1}:${fresh.updated_at || fresh.created_at}`,
+      });
+    } catch (err) {
+      const reason = `review could not be queued: ${err.message}`;
+      updateTask(this.db, fresh.id, {
+        status: "blocked",
+        error: reason,
+        review_state: "needs_human",
+        review_summary: reason,
+        lease_until: null,
+        not_before: null,
+        heartbeat_at: ts,
+        last_polled_at: ts,
+        finished_at: null,
+      });
+      appendEvent(this.db, fresh.id, "review_queue_failed", {
+        error: err.message,
+      });
+      appendInbox(this.db, "needs_human", fresh.id, {
+        title: fresh.title,
+        error: reason,
+        review: { state: "needs_human" },
+      });
+      notifyMaster(
+        this.db,
+        this.config,
+        `⛔ 验收无法启动：${fresh.title}（${fresh.id}）\n${reason}`,
+        fresh.master_thread_id,
+      );
+      return getTask(this.db, fresh.id);
+    }
+
+    const updated = updateTask(this.db, fresh.id, {
+      status: "running",
+      result: asText(outcome.result),
+      error: null,
+      review_state: "pending",
+      review_task_id: review.id,
+      review_thread_id: null,
+      review_verdict: null,
+      review_summary: null,
+      review_result: null,
+      worktree_path: worktree.worktreePath,
+      worktree_branch: worktree.worktreeBranch,
+      lease_until: null,
+      not_before: null,
+      heartbeat_at: ts,
+      last_polled_at: ts,
+      finished_at: null,
+    });
+    appendEvent(this.db, fresh.id, "review_queued", {
+      reviewTaskId: review.id,
+      worktreePath: worktree.worktreePath,
+      branch: worktree.worktreeBranch,
+    });
+    this.logger.info(
+      `[daemon] review queued for ${fresh.id} -> ${review.id}`,
+    );
+    return updated;
+  }
+
+  async finalizeReviewTask(review, outcome) {
+    const parent = getTask(this.db, review.review_of);
+    const ts = Date.now();
+    const reviewStatus =
+      outcome.state === "done"
+        ? "done"
+        : outcome.state === "failed"
+          ? "failed"
+          : outcome.state === "blocked"
+            ? "blocked"
+            : "cancelled";
+    let parsed = parseReviewResult(outcome.result);
+    if (reviewStatus !== "done") {
+      parsed = {
+        ...parsed,
+        ok: false,
+        verdict: "needs_human",
+        state: "needs_human",
+        summary:
+          asText(outcome.error) ||
+          `review worker ended as ${reviewStatus}; a human must inspect it`,
+      };
+    }
+    const error = reviewStatus === "done" ? null : asText(outcome.error);
+    updateTask(this.db, review.id, {
+      status: reviewStatus,
+      result: asText(outcome.result),
+      error,
+      review_state: parsed.state,
+      review_verdict: parsed.verdict,
+      review_summary: parsed.summary,
+      review_result: asText(outcome.result),
+      lease_until: null,
+      not_before: null,
+      heartbeat_at: ts,
+      last_polled_at: ts,
+      finished_at: reviewStatus === "blocked" ? null : ts,
+    });
+    appendEvent(this.db, review.id, "review_result", {
+      verdict: parsed.verdict,
+      state: parsed.state,
+      summary: parsed.summary,
+      findings: parsed.findings,
+    });
+
+    if (!parent) {
+      this.logger.warn(
+        `[daemon] review ${review.id} finished but parent is missing`,
+      );
+      return getTask(this.db, review.id);
+    }
+    if (parent.status === "cancelled") {
+      this.logger.info(
+        `[daemon] review ${review.id} ignored; parent ${parent.id} is cancelled`,
+      );
+      return parent;
+    }
+
+    const passed = parsed.verdict === "pass";
+    const parentStatus = passed ? "done" : "blocked";
+    const parentError = passed
+      ? null
+      : parsed.verdict === "fail"
+        ? `review failed: ${parsed.summary}`
+        : `review needs human: ${parsed.summary}`;
+    const parentUpdated = updateTask(this.db, parent.id, {
+      status: parentStatus,
+      error: parentError,
+      review_state: parsed.state,
+      review_verdict: parsed.verdict,
+      review_summary: parsed.summary,
+      review_result: asText(outcome.result),
+      review_task_id: review.id,
+      review_thread_id: review.thread_id || null,
+      lease_until: null,
+      not_before: null,
+      heartbeat_at: ts,
+      last_polled_at: ts,
+      finished_at: passed ? ts : null,
+    });
+    const parentEvent = passed ? "review_passed" : "review_blocked";
+    appendEvent(this.db, parent.id, parentEvent, {
+      reviewTaskId: review.id,
+      verdict: parsed.verdict,
+      summary: parsed.summary,
+      findings: parsed.findings,
+    });
+
+    const notification = passed
+      ? `✅ 验收通过：${parent.title}（${parent.id}）\n${parsed.summary}\n\n验收线程：${review.id}。需要完整过程或细节，直接在主会话里问 Foreman。`
+      : `⛔ 验收未通过：${parent.title}（${parent.id}）\n${parsed.summary}\n\n验收线程：${review.id}。需要完整过程或细节，直接在主会话里问 Foreman。`;
+    if (passed) {
+      this.stats.done += 1;
+      appendInbox(this.db, "task_completed", parent.id, {
+        title: parent.title,
+        result: asText(parent.result),
+        review: {
+          taskId: review.id,
+          verdict: parsed.verdict,
+          summary: parsed.summary,
+          findings: parsed.findings,
+        },
+        threadId: parent.thread_id,
+        adapter: parent.adapter,
+        durationMs: ts - (parent.started_at || parent.created_at),
+        model: parent.model,
+        effort: parent.effort,
+      });
+    } else {
+      appendInbox(this.db, "needs_human", parent.id, {
+        title: parent.title,
+        error: parentError,
+        review: {
+          taskId: review.id,
+          verdict: parsed.verdict,
+          summary: parsed.summary,
+          findings: parsed.findings,
+        },
+        threadId: parent.thread_id,
+        adapter: parent.adapter,
+      });
+    }
+    this.logger.info(
+      `[daemon] review ${passed ? "passed" : "blocked"} ${parent.id} via ${review.id}`,
+    );
+    notifyMaster(
+      this.db,
+      this.config,
+      notification,
+      parent.master_thread_id,
+    );
+    return parentUpdated;
+  }
+
   async finalize(task, outcome) {
     const fresh = getTask(this.db, task.id) || task;
     if (!["running", "blocked"].includes(fresh.status)) return;
+    if (fresh.review_of) {
+      return this.finalizeReviewTask(fresh, outcome);
+    }
     const state = outcome.state;
     let status =
       state === "done"
@@ -614,11 +910,24 @@ export class Daemon {
       }
     }
 
+    if (
+      status === "done" &&
+      !fresh.review_task_id &&
+      shouldReviewTask(fresh, this.config)
+    ) {
+      return this.queueReview(fresh, outcome);
+    }
+
     const ts = Date.now();
+    const worktree = reviewWorktree(outcome);
     updateTask(this.db, fresh.id, {
       status,
       result: asText(outcome.result),
       error,
+      ...(worktree.worktreePath ? { worktree_path: worktree.worktreePath } : {}),
+      ...(worktree.worktreeBranch
+        ? { worktree_branch: worktree.worktreeBranch }
+        : {}),
       lease_until: null,
       not_before: null,
       heartbeat_at: ts,
@@ -704,6 +1013,12 @@ export class Daemon {
     }
     if (["done", "failed", "cancelled"].includes(task.status)) {
       return task;
+    }
+    if (!task.review_of && task.review_task_id) {
+      const review = getTask(this.db, task.review_task_id);
+      if (review && !["done", "failed", "cancelled"].includes(review.status)) {
+        await this.cancel(review.id, `${reason}; parent task cancelled`);
+      }
     }
     if (task.thread_id) {
       try {
@@ -891,6 +1206,14 @@ export class Daemon {
       finished_at: null,
       result: null,
       error: null,
+      review_state: null,
+      review_verdict: null,
+      review_summary: null,
+      review_result: null,
+      review_task_id: null,
+      review_thread_id: null,
+      worktree_path: null,
+      worktree_branch: null,
       ...retryTarget,
     });
     appendEvent(this.db, task.id, "manual_retry", {});
@@ -906,6 +1229,16 @@ export class Daemon {
     }
     if (task.status !== "blocked") {
       const error = new Error(`cannot resume a ${task.status} task`);
+      error.status = 409;
+      throw error;
+    }
+    if (
+      task.review_task_id ||
+      ["failed", "needs_human"].includes(task.review_state)
+    ) {
+      const error = new Error(
+        "review-blocked task cannot resume the old thread; retry to create a new reviewed attempt",
+      );
       error.status = 409;
       throw error;
     }

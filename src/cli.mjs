@@ -65,6 +65,7 @@ import {
   resolveTaskProject,
 } from "./registry.mjs";
 import { reconcileT3Threads } from "./reconcile.mjs";
+import { reviewModeForRequest } from "./review.mjs";
 import { startServer } from "./server.mjs";
 import { buildStateCard, contractLabel, ruleReply } from "./state.mjs";
 import { WorkerRunner } from "./worker-runner.mjs";
@@ -270,6 +271,17 @@ function printTask(task) {
   if (task.error) console.log(`  error=${task.error}`);
   const contract = contractLabel(task);
   if (contract) console.log(`  contract=${contract}`);
+  if (task.acceptance && task.review_mode) {
+    console.log(`  review=${task.review_mode} acceptance=${task.acceptance}`);
+  } else if (task.review_mode) {
+    console.log(`  review=${task.review_mode}`);
+  }
+  if (task.review_state) {
+    console.log(
+      `  review_state=${task.review_state}${task.review_verdict ? ` verdict=${task.review_verdict}` : ""}`,
+    );
+  }
+  if (task.review_task_id) console.log(`  review_task=${task.review_task_id}`);
 }
 
 function configPathFor(cwd) {
@@ -726,6 +738,10 @@ async function commandInit(flags) {
       leaderModel,
       leaderEffort,
       leaderTickMs: 3000,
+      reviewMode: "auto",
+      reviewProvider: null,
+      reviewModel: null,
+      reviewEffort: null,
       port,
       allowedProjectRoots: global
         ? [projectPath]
@@ -792,9 +808,12 @@ async function commandInit(flags) {
 async function commandAdd(flags, positional) {
   const title = positional.join(" ").trim();
   if (!title) {
-    console.error("usage: foreman add <title> [--brief text] [--priority 50] [--adapter mock|t3] [--project name|path] [--category light|standard|deep|coding] [--model slug] [--effort auto|none|high|max] [--idempotency-key key] [--done-token DONE] [--artifact path] [--artifact-contains text] [--require-diff]");
+    console.error("usage: foreman add <title> [--brief text] [--priority 50] [--adapter mock|t3] [--project name|path] [--category light|standard|deep|coding] [--model slug] [--effort auto|none|high|max] [--review|--no-review] [--accept text] [--idempotency-key key] [--done-token DONE] [--artifact path] [--artifact-contains text] [--require-diff]");
     process.exitCode = 2;
     return;
+  }
+  if (flags.review && flags["no-review"]) {
+    throw new Error("use either --review or --no-review, not both");
   }
   const { config, db } = open(overridesFromFlags(flags));
   const projectFlag = flags.project ? String(flags.project) : null;
@@ -870,6 +889,11 @@ async function commandAdd(flags, positional) {
       ? String(flags["artifact-contains"])
       : null,
     requireDiff: Boolean(flags["require-diff"]),
+    acceptance: flags.accept ? String(flags.accept) : null,
+    reviewMode: reviewModeForRequest({
+      review: flags.review,
+      noReview: flags["no-review"],
+    }),
   });
   printTask(task);
   close(db);
@@ -2076,6 +2100,7 @@ usage:
   foreman init [--cwd dir] [--local] [--yes] [--project path] [--adapter t3|mock] [--provider id] [--model slug] [--leader rule|dim|dima|codex|claude] [--leader-provider id] [--leader-model slug] [--leader-effort auto|none|high|max] [--force-model slug] [--force-provider id] [--data-dir path] [--port 3777] [--register|--no-register] [--force]
   foreman add <title> --brief "..." [--priority 50] [--adapter mock|t3] [--project name|path]
                 [--provider id] [--category light|standard|deep|coding] [--model slug] [--effort auto|none|high|max]
+                [--review|--no-review] [--accept text]
                 [--idempotency-key key] [--done-token DONE] [--artifact path] [--artifact-contains text] [--require-diff]
   foreman project list
   foreman project add <name> --path <dir> [--adapter mock|t3]
@@ -2110,6 +2135,8 @@ env:
   FOREMAN_DATA_DIR, FOREMAN_PROJECT, FOREMAN_ADAPTER, FOREMAN_LEADER,
   FOREMAN_CONCURRENCY, FOREMAN_TICK_MS, FOREMAN_LEADER_TICK_MS,
   FOREMAN_RETRY_DELAY_MS, FOREMAN_LEADER_AUTO_DESTRUCTIVE,
+  FOREMAN_REVIEW_MODE, FOREMAN_REVIEW_PROVIDER, FOREMAN_REVIEW_MODEL,
+  FOREMAN_REVIEW_EFFORT,
   FOREMAN_CODEX_BIN, FOREMAN_CODEX_MODEL, FOREMAN_DIM_BIN,
   FOREMAN_T3_PROVIDER, FOREMAN_T3_MODEL, FOREMAN_T3_BIN,
   FOREMAN_T3_PROJECT, FOREMAN_PORT, FOREMAN_HOST, FOREMAN_GOAL,

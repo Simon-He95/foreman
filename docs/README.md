@@ -24,6 +24,7 @@ queue, routing, status, and retry layer around them.
 - [Design](../DESIGN.md) — principles, non-goals, runtime topology, module map
 - [Why Foreman](why-foreman.md) — one-page positioning, T3 boundary, three promises
 - [Concepts](concepts.md) — master, workers, ledger, lineage, effort
+- [Verified delivery gate](review-gate.md) — independent acceptance review, evidence, trust levels
 - [Commands](commands.md) — CLI, task flags, and model catalog
 - [Configuration](configuration.md) — every config key and environment variable
 - [Native lineage](native-lineage.md) — parent/child T3 threads
@@ -37,8 +38,9 @@ queue, routing, status, and retry layer around them.
 
 ## Status and limits
 
-Foreman is 1.7.x. The ledger, leases, retries, completion contracts, mock and
-T3 adapters, dashboard, workers, native lineage, resolved target plans,
+Foreman is 1.7.x. The ledger, leases, retries, completion contracts, verified
+delivery gate, mock and T3 adapters, dashboard, workers, native lineage,
+resolved target plans,
 automatic T3 thread reconciliation, npm update awareness, schema migrations,
 Linux/macOS CI and a Windows smoke job are implemented and covered by `npm test`/`npm run test:cross-platform`. The supported real path
 is T3 Code + a T3 ACP provider; DimAgent is the reference provider.

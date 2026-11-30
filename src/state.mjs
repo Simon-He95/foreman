@@ -15,6 +15,7 @@ import {
 } from "./db.mjs";
 import { mergeModelRoutes, modelRouteText } from "./model-policy.mjs";
 import { readUpdateCache, updateSummary } from "./update.mjs";
+import { reviewStatusText } from "./review.mjs";
 
 export const STATUS_LABEL = {
   queued: "排队",
@@ -92,7 +93,11 @@ function taskLine(task, config, extra = "") {
   const contractPart = contract ? ` | 契约=${contract}` : "";
   const policy = policyLabel(task);
   const policyPart = policy ? ` | ${policy}` : "";
-  return `- [${task.id}] ${oneLine(task.title, 80)} | ${elapsed} | ${attempt} | ${thread} | ${heartbeat} | @${project}${policyPart}${contractPart}${extra}`;
+  const review = reviewStatusText(task);
+  const reviewPart = review
+    ? ` | 验收=${review}${task.review_task_id ? `(${task.review_task_id})` : ""}`
+    : "";
+  return `- [${task.id}] ${oneLine(task.title, 80)} | ${elapsed} | ${attempt} | ${thread} | ${heartbeat} | @${project}${policyPart}${contractPart}${reviewPart}${extra}`;
 }
 
 export function buildStateCard(
@@ -101,9 +106,11 @@ export function buildStateCard(
   { maxItems = 12, masterThreadId = null, masterFc = null } = {},
 ) {
   const c = counts(db);
-  const running = runningTasks(db);
-  const queued = queuedTasks(db, 200);
-  const blocked = listTasks(db, { status: "blocked", limit: 200 });
+  const running = runningTasks(db).filter((task) => !task.review_of);
+  const queued = queuedTasks(db, 200).filter((task) => !task.review_of);
+  const blocked = listTasks(db, { status: "blocked", limit: 200 }).filter(
+    (task) => !task.review_of,
+  );
   const done = recentTerminalTasks(db, ["done"], maxItems);
   const failed = recentTerminalTasks(db, ["failed", "lost"], maxItems);
 
@@ -218,8 +225,9 @@ export function buildStateCard(
   lines.push("RECENT DONE:");
   if (done.length === 0) lines.push("- (none)");
   for (const task of done.slice(0, maxItems)) {
+    const review = reviewStatusText(task);
     lines.push(
-      `- [${task.id}] ${oneLine(task.title, 80)} | 用时 ${formatDuration((task.finished_at || Date.now()) - (task.started_at || task.created_at))} | 结果: ${oneLine(task.result, 500)}`,
+      `- [${task.id}] ${oneLine(task.title, 80)} | 用时 ${formatDuration((task.finished_at || Date.now()) - (task.started_at || task.created_at))} | 结果: ${oneLine(task.result, 500)}${review ? ` | 验收=${review}` : ""}${task.review_summary ? ` | ${oneLine(task.review_summary, 200)}` : ""}`,
     );
   }
 
@@ -227,8 +235,9 @@ export function buildStateCard(
   lines.push("FAILED / LOST:");
   if (failed.length === 0) lines.push("- (none)");
   for (const task of failed.slice(0, maxItems)) {
+    const review = reviewStatusText(task);
     lines.push(
-      `- [${task.id}] ${oneLine(task.title, 80)} | ${STATUS_LABEL[task.status] || task.status} | ${oneLine(task.error, 300)}`,
+      `- [${task.id}] ${oneLine(task.title, 80)} | ${STATUS_LABEL[task.status] || task.status} | ${oneLine(task.error, 300)}${review ? ` | 验收=${review}` : ""}`,
     );
   }
 
@@ -237,9 +246,11 @@ export function buildStateCard(
 
 export function ruleReply(db, config) {
   const c = counts(db);
-  const running = runningTasks(db);
-  const queued = queuedTasks(db, 200);
-  const blocked = listTasks(db, { status: "blocked", limit: 200 });
+  const running = runningTasks(db).filter((task) => !task.review_of);
+  const queued = queuedTasks(db, 200).filter((task) => !task.review_of);
+  const blocked = listTasks(db, { status: "blocked", limit: 200 }).filter(
+    (task) => !task.review_of,
+  );
 
   if (c.total === 0) {
     return "现在没有任何任务。给我一个目标，或者用 `foreman add` 添加任务。";

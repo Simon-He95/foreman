@@ -40,6 +40,8 @@ text; this page is the reference.
 --category light|standard|deep|coding
 --model slug
 --effort auto|none|high|max
+--review | --no-review
+--accept text
 --max-attempts N
 --done-token DONE
 --artifact path
@@ -50,7 +52,9 @@ text; this page is the reference.
 
 `--idempotency-key` is scoped to the resolved project. Repeating the same
 project + key returns the existing task instead of creating a duplicate; this
-is also accepted as `idempotencyKey` by `POST /api/tasks`.
+is also accepted as `idempotencyKey` by `POST /api/tasks`. The API accepts
+`review: true`, `noReview: true`, and `acceptance` for the same verified-delivery
+policy as the CLI.
 
 ## Working directory
 

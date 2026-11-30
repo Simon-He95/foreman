@@ -32,11 +32,18 @@ export class MockAdapter {
   }
 
   async start(task) {
+    const review = Boolean(task.review_of);
     const payload = {
       taskId: task.id,
       startedAt: Date.now(),
       durationMs: parseDurationMs(task.brief),
-      fail: /(^|\s)FAIL(\s|$)/i.test(task.brief),
+      fail: !review && /(^|\s)FAIL(\s|$)/i.test(task.brief),
+      review,
+      reviewVerdict: /(^|\s)REVIEW_FAIL(\s|$)/i.test(task.brief)
+        ? "fail"
+        : /(^|\s)REVIEW_HUMAN(\s|$)/i.test(task.brief)
+          ? "needs_human"
+          : "pass",
       cancelled: false,
       brief: task.brief,
     };
@@ -59,6 +66,38 @@ export class MockAdapter {
       return {
         state: "failed",
         error: `mock failure requested after ${elapsed}ms`,
+      };
+    }
+    if (data.review) {
+      const verdict = data.reviewVerdict || "pass";
+      return {
+        state: "done",
+        result: JSON.stringify({
+          verdict,
+          summary:
+            verdict === "pass"
+              ? "mock independent review passed"
+              : verdict === "fail"
+                ? "mock review found a blocking issue"
+                : "mock review needs a human decision",
+          criteria: [
+            {
+              criterion: "mock acceptance",
+              status: verdict === "pass" ? "pass" : verdict === "fail" ? "fail" : "unknown",
+              evidence: "mock adapter",
+            },
+          ],
+          findings:
+            verdict === "fail"
+              ? [
+                  {
+                    severity: "major",
+                    issue: "mock review failure",
+                    evidence: "REVIEW_FAIL",
+                  },
+                ]
+              : [],
+        }),
       };
     }
     return {
