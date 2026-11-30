@@ -91,7 +91,7 @@ export async function createMasterSession({
   }
   if (config.adapter !== "t3") {
     const error = new Error(
-      "creating a master requires the t3 adapter; configure T3 first or run foreman init --adapter t3",
+      "creating a master requires the t3 adapter; configure T3 first or run foreman init",
     );
     error.status = 409;
     throw error;

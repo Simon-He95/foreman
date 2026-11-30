@@ -7,7 +7,7 @@ text; this page is the reference.
 
 | Command | What it does |
 | --- | --- |
-| `foreman init` | Guided setup; writes the global `~/.foreman.config.json` by default. Use `--local` for a project-local config. |
+| `foreman init` | Guided setup; defaults to T3 + current directory and writes the global `~/.foreman.config.json`. Use `--local` for a project-local config, or `--adapter mock` for a no-T3 trial. |
 | `foreman up` | Daemon + leader loop + dashboard. Keep this process running. |
 | `foreman daemon` | Daemon only; no HTTP server. |
 | `foreman add <title> --brief ...` | Enqueue a task; optional `--model` / `--effort`. |
@@ -35,7 +35,7 @@ text; this page is the reference.
 --brief text
 --priority 0..100
 --project name|path
---adapter mock|t3
+--adapter t3|mock
 --provider id
 --category light|standard|deep|coding
 --model slug
@@ -54,12 +54,13 @@ is also accepted as `idempotencyKey` by `POST /api/tasks`.
 
 ## Working directory
 
-`foreman init` writes the global config `~/.foreman.config.json` by default.
-That makes `foreman up` work from any directory:
+`foreman init` writes the global config `~/.foreman.config.json` by default,
+uses T3 and the current directory, and makes `foreman up` work from any
+directory:
 
 ```bash
 cd /path/to/repo
-foreman init --yes --adapter t3 --project .
+foreman init --yes
 foreman up
 ```
 
@@ -76,7 +77,7 @@ overrides the global default, so use it only when that project needs different
 settings:
 
 ```bash
-foreman init --local --yes --adapter mock --project .
+foreman init --local --yes --adapter mock
 ```
 
 `--cwd` selects a specific config directory and disables the global fallback;
@@ -91,7 +92,7 @@ Flags override environment variables and `foreman.config.json`. The main set:
 ```text
 --cwd dir
 --local
---adapter mock|t3
+--adapter t3|mock
 --execution local|worker
 --project name|path
 --concurrency N

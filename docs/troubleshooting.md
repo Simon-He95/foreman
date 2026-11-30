@@ -15,14 +15,14 @@ date (`npm start`).
 Check the state card for `ADAPTER: mock` or a `PROJECTS:` entry with `[mock]`,
 the dashboard mock banner, and recent results beginning with
 `mock worker finished`. This can happen when Foreman was started without a
-`foreman.config.json`, or when the default project still has `adapter=mock`
-after the global adapter was switched. No real shell/network work ran.
+config, or when the default project still has `adapter=mock` after the global
+adapter was switched. No real shell/network work ran.
 
 Fix the project, then restart Foreman:
 
 ```bash
 cd /path/to/your/repo
-foreman init --adapter t3 --project . --leader rule --force
+foreman init --force
 # init chooses an available provider/model from the T3 catalog.
 # To pin one: --provider <provider-id> --model <model-slug>
 foreman project set default --adapter t3

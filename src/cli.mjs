@@ -391,7 +391,7 @@ function printInitT3Catalog(catalog, selected = null) {
       console.log(`    … ${models.length - 5} more model(s)`);
     }
     console.log(
-      `    use: foreman init --force --adapter t3 --leader rule --provider ${provider} --model ${models[0]}`,
+      `    use: foreman init --force --provider ${provider} --model ${models[0]}`,
     );
   }
   if (selected) {
@@ -426,7 +426,7 @@ function resolveInitT3Pair(choices, requestedProvider, requestedModel) {
   }
   if (provider && model) return { provider, model };
   throw new Error(
-    "No usable T3 worker provider/model found. Foreman/foremanMock are control-plane providers and cannot be worker targets. Start T3, enable and authenticate a worker ACP provider, then run `foreman models`; or pass both --provider and --model explicitly.",
+    "No usable T3 worker provider/model found. Foreman/foremanMock are control-plane providers and cannot be worker targets. Start T3, enable and authenticate a worker ACP provider, then run `foreman models`; or pass both --provider and --model explicitly. For a no-T3 trial, use `foreman init --adapter mock`.",
   );
 }
 
@@ -492,7 +492,7 @@ async function commandInit(flags) {
     if (flags.register) {
       if (!fs.existsSync(output)) {
         throw new Error(
-          `${output} does not exist; run foreman init --adapter t3 first`,
+          `${output} does not exist; run foreman init first`,
         );
       }
       const registerScript = path.resolve(
@@ -527,7 +527,7 @@ async function commandInit(flags) {
       flags.demo
         ? "mock"
         : flags.adapter ||
-            (await ask("Adapter (mock=trial, t3=real workers)", "mock")),
+            (await ask("Adapter (t3=real workers, mock=trial)", "t3")),
     ).toLowerCase();
     if (!["mock", "t3"].includes(mode)) {
       throw new Error(`unknown adapter: ${mode}`);
@@ -1148,7 +1148,7 @@ async function commandUp(flags) {
   const logger = makeLogger("[foreman]");
   if (config.adapter === "mock") {
     logger.warn(
-      `[foreman] ADAPTER=mock: tasks are simulated and do not run real commands or read real repositories.${fs.existsSync(config.configPath) ? "" : ` No ${config.configPath} found; initialize with foreman init --adapter t3 for real work.`}`,
+      `[foreman] ADAPTER=mock: tasks are simulated and do not run real commands or read real repositories.${fs.existsSync(config.configPath) ? "" : " No config found; run foreman init for real T3 work."}`,
     );
   }
   const defaultProject = getProject(db, "default");
@@ -2073,7 +2073,7 @@ function usage() {
   console.log(`foreman — a durable leader for agent fleets
 
 usage:
-  foreman init [--cwd dir] [--local] [--yes] [--project path] [--adapter mock|t3] [--provider id] [--model slug] [--leader rule|dim|dima|codex|claude] [--leader-provider id] [--leader-model slug] [--leader-effort auto|none|high|max] [--force-model slug] [--force-provider id] [--data-dir .foreman] [--port 3777] [--register|--no-register] [--force]
+  foreman init [--cwd dir] [--local] [--yes] [--project path] [--adapter t3|mock] [--provider id] [--model slug] [--leader rule|dim|dima|codex|claude] [--leader-provider id] [--leader-model slug] [--leader-effort auto|none|high|max] [--force-model slug] [--force-provider id] [--data-dir path] [--port 3777] [--register|--no-register] [--force]
   foreman add <title> --brief "..." [--priority 50] [--adapter mock|t3] [--project name|path]
                 [--provider id] [--category light|standard|deep|coding] [--model slug] [--effort auto|none|high|max]
                 [--idempotency-key key] [--done-token DONE] [--artifact path] [--artifact-contains text] [--require-diff]

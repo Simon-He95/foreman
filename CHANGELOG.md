@@ -6,7 +6,11 @@ All notable changes to Foreman are documented here. The format follows
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- `foreman init` now defaults to the T3 adapter and the current directory. Use
+  `--adapter mock` only for a no-T3 trial; `--project`, `--data-dir`, `--port`,
+  and `--leader rule` are no longer required for the normal setup.
 
 ## [1.7.0] - 2026-11-30
 

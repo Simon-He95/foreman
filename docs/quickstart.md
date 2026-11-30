@@ -56,13 +56,7 @@ card without a model or T3. It does **not** edit your code.
 ## B. Persistent mock control plane (no T3, no model)
 
 ```bash
-foreman init --yes \
-  --adapter mock \
-  --leader rule \
-  --project . \
-  --data-dir .foreman \
-  --port 3777
-
+foreman init --yes --adapter mock
 foreman up
 ```
 
@@ -105,18 +99,19 @@ authenticated before involving Foreman.
 The npm CLI can write the config and register its T3 provider in one step:
 
 ```bash
-foreman init --yes \
-  --adapter t3 \
-  --leader rule
+foreman init --yes
 ```
 
-`init` defaults the project to the current directory, reads the T3
-provider/model catalog, lists the enabled **worker** providers, and uses an
-available pair. In an interactive terminal you can select a provider/model by
+`init` defaults to the **T3 adapter**, uses the current directory as the
+project, reads the T3 provider/model catalog, lists the enabled **worker**
+providers, and uses an available pair. Use `--adapter mock` only for a no-T3
+trial. In an interactive terminal you can select a provider/model by
 number; `--yes` takes the detected default. The `foreman` / `foremanMock` control-plane providers are
 intentionally not valid worker targets.
 It also registers the Foreman provider automatically; use `--no-register` if you
-want to skip that. To pin a specific target, add `--provider <provider-id>
+want to skip that. Running plain `foreman init` is enough: adapter, project,
+leader, data directory, and port all default to the T3/current-directory/rule/
+global-data/3777 values. To pin a specific target, add `--provider <provider-id>
 --model <model-slug>`; if it is not advertised by T3, init fails instead of
 writing a broken config. `--leader rule` keeps the leader independent of a
 provider; add `--leader <mode> --leader-model <model>` only when that provider is

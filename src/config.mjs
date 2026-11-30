@@ -230,7 +230,7 @@ export function loadConfig(overrides = {}) {
     !process.env.FOREMAN_PROJECT
   ) {
     throw new Error(
-      `no foreman config at ${configPath}; run foreman init --global or foreman init --local, or pass --cwd <configured-dir>`,
+      `no foreman config at ${configPath}; run foreman init (global) or foreman init --local, or pass --cwd <configured-dir>`,
     );
   }
   let file = {};
