@@ -248,3 +248,12 @@ Tier values remain explicit configuration through `modelTiers` or the legacy
 update the tier target; a live T3 capability/auth RPC is still a roadmap item.
 `foreman models` shows the effective config, `tierTargets`, provenance, and
 catalog-derived reasoning ids.
+
+## Automatic route fallback
+
+A configured worker route is a preference, not a reason to drop a task. If an
+automatic route/tier target is not advertised by the current T3 catalog,
+Foreman tries other configured routes and advertised tiers (standard first,
+then light/deep/default), records `target_source: "fallback"`, and returns a
+`worker route fallback` warning. An explicit user model/provider/effort choice
+is never silently replaced; it fails with the catalog error.

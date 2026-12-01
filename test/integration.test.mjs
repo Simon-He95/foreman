@@ -611,6 +611,67 @@ test("leader falls back an unsupported tier effort to the model default", async 
   }
 });
 
+test("an unavailable route falls back to an advertised task route", async () => {
+  const dir = tempDir();
+  const home = path.join(dir, "t3-home");
+  fs.mkdirSync(path.join(home, "caches"), { recursive: true });
+  fs.writeFileSync(
+    path.join(home, "caches", "dim.json"),
+    JSON.stringify({
+      providerInstanceId: "dim",
+      status: "ready",
+      models: [
+        {
+          slug: "flash",
+          name: "Flash",
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "thought_level",
+                role: "reasoning",
+                type: "select",
+                options: [{ id: "auto" }],
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  );
+  const config = testConfig(dir, {
+    t3Home: home,
+    t3Provider: "dim",
+    t3Model: "flash",
+    modelFast: "flash",
+    modelCoding: "claude-opus-5-5",
+    workerModelRoutes: {
+      standard: { provider: "dim", model: "flash", effort: "auto" },
+      coding: { provider: "claudeAgent", model: "claude-opus-5-5", effort: "max" },
+    },
+  });
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const applied = await leader.applyActions([
+      {
+        type: "add_task",
+        title: "fix PR #719 request changes",
+        brief: "fix the unresolved request changes and push a new commit",
+        adapter: "t3",
+      },
+    ]);
+    assert.equal(applied[0].ok, true);
+    assert.match(applied[0].warning, /worker route fallback/);
+    const task = getTask(db, applied[0].taskId);
+    assert.equal(task.provider, "dim");
+    assert.equal(task.model, "flash");
+    assert.equal(task.target_source, "fallback");
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("resolved target plans persist the actual reasoning option", () => {
   const dir = tempDir();
   const home = path.join(dir, "t3-home");

@@ -32,6 +32,7 @@ import {
   inferUserModelPreference,
   mergeModelRoutes,
   modelRouteText,
+  modelTierTargets,
   normalizeEffort,
   normalizeModelRoute,
   normalizeModelRoutes,
@@ -141,6 +142,57 @@ function normalizeLookup(value) {
       value.id ||
       "";
     return String(text).trim().slice(0, 400) || null;
+  }
+  return null;
+}
+
+function fallbackTargetPlan(config, plan, routes, action, masterFc, userPreference) {
+  if (!["route", "tier"].includes(plan.source)) return null;
+  if (
+    action.model ||
+    action.provider ||
+    action.modelOverride ||
+    action.effort ||
+    action.thoughtLevel ||
+    action.thinking ||
+    userPreference?.model ||
+    config.forceModel
+  ) {
+    return null;
+  }
+  const candidates = [];
+  const add = (route, source) => {
+    if (!route?.provider || !route?.model) return;
+    candidates.push({
+      provider: route.provider,
+      model: route.model,
+      effort: route.effort || "auto",
+      source,
+    });
+  };
+  for (const key of ["standard", "light", "deep", "default"]) {
+    add(routes?.[key], `route:${key}`);
+  }
+  const tiers = modelTierTargets(config);
+  for (const key of ["standard", "light", "deep", "coding"]) {
+    add(tiers?.[key], `tier:${key}`);
+  }
+  add({ provider: config.t3Provider, model: config.t3Model, effort: "auto" }, "catalog-default");
+  const seen = new Set();
+  for (const candidate of candidates) {
+    const key = `${candidate.provider}::${candidate.model}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const resolved = resolveTargetPlan(config, candidate, {
+      source: "fallback",
+      preferredProviders: [
+        config.forceProvider,
+        candidate.provider,
+        config.t3Provider,
+        masterFc?.provider,
+      ],
+    });
+    if (resolved.validation.ok && resolved.model) return resolved;
   }
   return null;
 }
@@ -993,6 +1045,26 @@ export class Leader {
               },
             );
             if (fallback.validation.ok) targetPlan = fallback;
+          }
+          if (adapter === "t3" && plan.model && !targetPlan.validation.ok) {
+            const fallback = fallbackTargetPlan(
+              this.config,
+              plan,
+              routes,
+              action,
+              masterFc,
+              userPreference,
+            );
+            if (fallback) {
+              const previous = `${targetPlan.provider}::${targetPlan.model}`;
+              targetPlan = fallback;
+              taskWarning = [
+                taskWarning,
+                `worker route fallback: ${previous} unavailable; using ${targetPlan.provider}::${targetPlan.model}`,
+              ]
+                .filter(Boolean)
+                .join("; ");
+            }
           }
           let provider = targetPlan.provider;
           try {

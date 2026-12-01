@@ -4,6 +4,20 @@ All notable changes to Foreman are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.4] - 2026-12-01
+
+### Fixed
+
+- If an automatic worker route points at a model that T3 does not advertise,
+  Foreman now falls back to another configured/advertised route instead of
+  rejecting the whole task. Explicit user model/provider/effort choices still
+  fail rather than being silently overridden. The fallback is surfaced in the
+  task warning and ACP receipt.
+
+### Verification
+
+- `npm test`: 108 passing; cross-platform suite: 2 passing.
+
 ## [1.8.3] - 2026-12-01
 
 ### Fixed
