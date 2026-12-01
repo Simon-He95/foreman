@@ -4,6 +4,40 @@ All notable changes to Foreman are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.1] - 2026-12-01
+
+### Added
+
+- Risk-scoped automatic review: code/worktree/artifact/diff/acceptance/high-risk
+  T3 work is reviewed; simple issue/message/read-only work records a
+  `review_skipped` reason. External-only work is not promoted to review merely
+  because workspace isolation created a worktree.
+- Compact main Run prompt and state: four rows per active/recent section, four
+  recent events, six recent chat lines, and task details behind lookup.
+- `promptBudgetChars` (`FOREMAN_PROMPT_BUDGET_CHARS`, default 16000): trims
+  optional chat/events and clips oversized lookup while protecting the current
+  user message.
+- Historical task lookup after model-side context compaction, including exact
+  title matching and persisted result/event evidence.
+
+### Fixed
+
+- ACP receipts now include actual ids for direct, imported T3 delegated tasks,
+  and top-level fallbacks; failed `add_task` actions are surfaced instead of
+  being hidden behind prose.
+- Stored master project bindings are revalidated on every `/api/ask`, not only
+  when a new `masterProject` is supplied.
+- Recurring monitoring actions are rejected by the control plane with a T3
+  Workflow/external scheduler error instead of creating a fake long-lived task.
+- Leader timeout falls back to a rule report and is covered by a regression test;
+  the ACP wait follows `leaderTimeoutMs` plus a ten-second margin.
+
+### Verification
+
+- `npm test`: 106 passing; cross-platform suite: 2 passing.
+- Real source-level ACP run: PR #717 and MR !2419 were already merged; two
+  real T3 tasks completed and both independent reviews passed.
+
 ## [1.8.0] - 2026-12-01
 
 ### Added
@@ -22,25 +56,11 @@ All notable changes to Foreman are documented here. The format follows
   applies to the current tree, and the full suite is no longer re-run by
   default. Review results record `source`, `reused`, and reused/run/skipped
   checks for audit.
-- `reviewMode: auto` is risk-scoped: code/artifact/acceptance/high-risk T3 tasks
-  get review; simple issue creation or read-only work finishes on worker and
-  contract evidence, with a `review_skipped` reason in the ledger. An external
-  issue/message action is not promoted to review merely because workspace
-  isolation created a worktree for it.
 - Delivery flow documentation with an end-to-end task walkthrough, workspace and
   review branches, and the exact master notification receipts.
 - Main Run product contract: dispatcher-only responsibilities, bounded context,
   optional acceptance from the leader, a shorter operating prompt, and
   model-evaluation guidance for cheaper main models.
-- Compact main Run prompt: the leader receives a compact state card (4 rows
-  per active/recent section), 4 recent events, and 6 chat lines; detailed task
-  results stay behind lookup. Static prompt duplication for routes and
-  scheduling was removed. A recurring-monitoring action is rejected by the
-  control plane with a T3 Workflow / external scheduler error instead of
-  creating a fake long-lived task.
-- Prompt budget and history recovery: `promptBudgetChars` bounds the assembled
-  leader prompt; old task progress is recovered from SQLite by task id/title
-  lookup even after model-side context compaction.
 - Deterministic task-contract and routing hardening: `add_task` requires a
   meaningful brief; artifact/mutating briefs are isolated even when a cheap
   dispatcher labels them `light`; unsupported tier-default effort falls back to
@@ -50,11 +70,6 @@ All notable changes to Foreman are documented here. The format follows
   existing `t3Worktree:false` configs still load as `workspaceMode:auto`.
   Schema v8 adds the workspace columns to an existing v7 ledger without losing
   tasks.
-- Truthful master dispatch: ACP replies include confirmed task ids (including
-  imported T3 delegated tasks and top-level fallbacks), show `派发失败` for
-  rejected actions, warn when the leader claims dispatch without a task, reject
-  out-of-root master projects on both new and stored bindings, and warn that
-  recurring polling belongs to T3 Workflows or an external scheduler.
 - Start and final master notifications now include the workspace, review evidence
   counts, duration, and review task id; the dashboard exposes the same review
   evidence counts. `notifyDetail: "compact"` (default) keeps the main Run
