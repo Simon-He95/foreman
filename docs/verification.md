@@ -17,7 +17,7 @@ npm pack --dry-run
 npm audit --omit=dev
 ```
 
-`npm test` currently covers 105 tests, including:
+`npm test` currently covers 106 tests, including:
 
 | Area | Representative coverage |
 | --- | --- |

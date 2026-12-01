@@ -38,6 +38,9 @@ All notable changes to Foreman are documented here. The format follows
   scheduling was removed. A recurring-monitoring action is rejected by the
   control plane with a T3 Workflow / external scheduler error instead of
   creating a fake long-lived task.
+- Prompt budget and history recovery: `promptBudgetChars` bounds the assembled
+  leader prompt; old task progress is recovered from SQLite by task id/title
+  lookup even after model-side context compaction.
 - Deterministic task-contract and routing hardening: `add_task` requires a
   meaningful brief; artifact/mutating briefs are isolated even when a cheap
   dispatcher labels them `light`; unsupported tier-default effort falls back to

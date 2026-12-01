@@ -340,6 +340,10 @@ export function loadConfig(overrides = {}) {
       pick("leaderTimeoutMs", "FOREMAN_LEADER_TIMEOUT_MS", 120000),
       120000,
     ),
+    promptBudgetChars: num(
+      pick("promptBudgetChars", "FOREMAN_PROMPT_BUDGET_CHARS", 16000),
+      16000,
+    ),
     reviewMode: String(
       pick("reviewMode", "FOREMAN_REVIEW_MODE", "auto"),
     ).toLowerCase(),

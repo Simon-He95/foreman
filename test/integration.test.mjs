@@ -2178,6 +2178,69 @@ test("leader prompt stays compact with a populated ledger", async () => {
     assert.match(prompt, /【最近对话/);
     assert.match(prompt, /【输出合同】/);
     assert.doesNotMatch(prompt, /long result/);
+    const huge = leader.buildPrompt({
+      message: "x".repeat(8000),
+      trigger: "user",
+      events: [],
+      lookupData: "Y".repeat(30000),
+    });
+    assert.ok(
+      huge.length <= config.promptBudgetChars,
+      `budgeted prompt was ${huge.length}, budget ${config.promptBudgetChars}`,
+    );
+    assert.match(huge, /lookup truncated/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("compacted context can recover older task progress through lookup", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const old = addTask(db, {
+      title: "old task progress",
+      brief: "historical context",
+      adapter: "mock",
+      projectPath: dir,
+    });
+    updateTask(db, old.id, {
+      status: "done",
+      result: "OLD_TASK_RESULT",
+      finished_at: Date.now() - 60000,
+    });
+    for (let index = 0; index < 6; index += 1) {
+      const newer = addTask(db, {
+        title: `new task ${index}`,
+        brief: "newer context",
+        adapter: "mock",
+        projectPath: dir,
+      });
+      updateTask(db, newer.id, {
+        status: "done",
+        result: `NEW_RESULT_${index}`,
+        finished_at: Date.now() + index,
+      });
+    }
+    const leader = new Leader({ db, config, logger: quiet });
+    const withoutLookup = leader.buildPrompt({
+      message: "之前那个任务进展如何？",
+      trigger: "user",
+      events: [],
+    });
+    assert.doesNotMatch(withoutLookup, /OLD_TASK_RESULT/);
+    const recovered = await leader.taskLookup("old task progress");
+    assert.match(recovered, /old task progress/);
+    assert.match(recovered, /OLD_TASK_RESULT/);
+    const withLookup = leader.buildPrompt({
+      message: "之前那个任务进展如何？",
+      trigger: "user",
+      events: [],
+      lookupData: recovered,
+    });
+    assert.match(withLookup, /OLD_TASK_RESULT/);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });

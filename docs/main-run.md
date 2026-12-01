@@ -102,6 +102,24 @@ monitoring, retries, action limits, workspace choice), it belongs in code, not
 in another instruction paragraph. Prompt changes should be reviewed against a
 size and behavior test, just like code changes.
 
+`promptBudgetChars` (default 16000) is a hard ceiling for the assembled prompt.
+If lookup/events/chat push it over budget, recent chat is dropped first, then
+recent events, then lookup is clipped with an explicit truncated marker. The
+current user message is never silently truncated by this budget.
+
+## Context compaction and historical tasks
+
+Foreman rebuilds the leader prompt from SQLite on every turn; model-side
+compaction cannot erase the ledger. The compact prompt only carries recent
+tasks and recent chat. Older progress is recovered with `lookup` by stable task
+id or an exact/prefix task title; `foreman status --json` and the dashboard show
+the full ledger independently of model context.
+
+A generic phrase like “之前那个任务” without an id or distinctive title may be
+ambiguous because the prompt intentionally does not inject all history. Ask for
+the task id, a distinctive title, or use the dashboard; do not expect the model
+to remember a compacted conversation without a ledger lookup.
+
 ## Context budget
 
 Long-running sessions need a context budget, not a giant prompt:
