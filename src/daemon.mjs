@@ -354,6 +354,7 @@ export class Daemon {
       await this.pollRunning();
       await this.recoverExpired();
       this.repairWatches();
+      this.expireWatches();
       await this.runDueWatches();
       await this.claimQueued();
     } finally {
@@ -377,6 +378,17 @@ export class Daemon {
           status: "stopped",
           next_run_at: null,
         });
+        appendInbox(this.db, "watch_stopped", null, {
+          watchId: watch.id,
+          title: watch.title,
+          reason: "expired",
+        });
+        notifyMaster(
+          this.db,
+          this.config,
+          `⏹ 定时任务到期：${watch.title}（${watch.id}）\n恢复时发现已过期，未再创建新的 tick。`,
+          watch.master_thread_id,
+        );
         continue;
       }
       if (watch.max_runs && watch.run_count >= watch.max_runs) {
@@ -384,6 +396,17 @@ export class Daemon {
           status: "stopped",
           next_run_at: null,
         });
+        appendInbox(this.db, "watch_stopped", null, {
+          watchId: watch.id,
+          title: watch.title,
+          reason: "max_runs",
+        });
+        notifyMaster(
+          this.db,
+          this.config,
+          `⏹ 定时任务达到次数上限：${watch.title}（${watch.id}）`,
+          watch.master_thread_id,
+        );
         continue;
       }
       const task = latestWatchTask(this.db, watch.id);
@@ -402,6 +425,32 @@ export class Daemon {
     }
   }
 
+  expireWatches() {
+    const now = Date.now();
+    const expired = this.db
+      .prepare(
+        "SELECT * FROM watches WHERE status = 'active' AND expires_at <= ?",
+      )
+      .all(now);
+    for (const watch of expired) {
+      updateWatch(this.db, watch.id, {
+        status: "stopped",
+        next_run_at: null,
+      });
+      appendInbox(this.db, "watch_stopped", null, {
+        watchId: watch.id,
+        title: watch.title,
+        reason: "expired",
+      });
+      notifyMaster(
+        this.db,
+        this.config,
+        `⏹ 定时任务到期：${watch.title}（${watch.id}）\n未再创建新的 tick。`,
+        watch.master_thread_id,
+      );
+    }
+  }
+
   async runDueWatches() {
     const due = dueWatches(this.db);
     for (const watch of due) {
@@ -410,6 +459,11 @@ export class Daemon {
         updateWatch(this.db, watch.id, {
           status: "stopped",
           next_run_at: null,
+        });
+        appendInbox(this.db, "watch_stopped", null, {
+          watchId: watch.id,
+          title: watch.title,
+          reason: "expired",
         });
         notifyMaster(
           this.db,
@@ -423,6 +477,11 @@ export class Daemon {
         updateWatch(this.db, watch.id, {
           status: "stopped",
           next_run_at: null,
+        });
+        appendInbox(this.db, "watch_stopped", null, {
+          watchId: watch.id,
+          title: watch.title,
+          reason: "max_runs",
         });
         notifyMaster(
           this.db,
@@ -466,6 +525,11 @@ export class Daemon {
         updateWatch(this.db, watch.id, {
           next_run_at: Date.now() + Math.max(1000, Number(watch.interval_ms) || 600000),
         });
+        appendInbox(this.db, "watch_trigger_failed", null, {
+          watchId: watch.id,
+          title: watch.title,
+          error: error.message,
+        });
         notifyMaster(
           this.db,
           this.config,
@@ -493,6 +557,17 @@ export class Daemon {
         next_run_at: null,
         last_task_id: task.id,
       });
+      appendInbox(this.db, "watch_stopped", task.id, {
+        watchId: watch.id,
+        title: watch.title,
+        reason: "expired",
+      });
+      notifyMaster(
+        this.db,
+        this.config,
+        `⏹ 定时任务到期：${watch.title}（${watch.id}）\n${threadReceipt(task) || ""}`,
+        watch.master_thread_id,
+      );
       return;
     }
     if (watch.max_runs && watch.run_count >= watch.max_runs) {
@@ -501,6 +576,17 @@ export class Daemon {
         next_run_at: null,
         last_task_id: task.id,
       });
+      appendInbox(this.db, "watch_stopped", task.id, {
+        watchId: watch.id,
+        title: watch.title,
+        reason: "max_runs",
+      });
+      notifyMaster(
+        this.db,
+        this.config,
+        `⏹ 定时任务达到次数上限：${watch.title}（${watch.id}）\n${threadReceipt(task) || ""}`,
+        watch.master_thread_id,
+      );
       return;
     }
     if (status === "done" && /(^|\s)WATCH_STOP(\s|$)/.test(String(task.result || ""))) {
@@ -508,6 +594,11 @@ export class Daemon {
         status: "stopped",
         next_run_at: null,
         last_task_id: task.id,
+      });
+      appendInbox(this.db, "watch_stopped", task.id, {
+        watchId: watch.id,
+        title: watch.title,
+        reason: "WATCH_STOP",
       });
       notifyMaster(
         this.db,
@@ -529,6 +620,11 @@ export class Daemon {
       status: "blocked",
       next_run_at: null,
       last_task_id: task.id,
+    });
+    appendInbox(this.db, "watch_paused", task.id, {
+      watchId: watch.id,
+      title: watch.title,
+      status,
     });
     notifyMaster(
       this.db,

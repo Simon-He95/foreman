@@ -13,7 +13,9 @@ import {
   getMasterProject,
   getMeta,
   getTask,
+  getWatch,
   getWorkerModelRoutes,
+  listWatches,
   newId,
   recentChat,
   recentEvents,
@@ -24,6 +26,7 @@ import {
   taskEvents,
   unconsumedInbox,
   updateTask,
+  updateWatch,
 } from "./db.mjs";
 import { buildLeaderStateCard, ruleReply } from "./state.mjs";
 import {
@@ -222,6 +225,103 @@ function watchExpiresFor(action, text) {
   if (explicit) return explicit;
   const matched = String(text || "").match(/(?:上限|最长|max(?:imum)?)?\s*(\d+)\s*(?:小时|h|hour)/i);
   return matched ? Number(matched[1]) * 3600000 : 24 * 3600000;
+}
+
+function watchForUpdate(db, action, masterThreadId) {
+  if (action.watchId) {
+    const watch = getWatch(db, action.watchId);
+    if (!watch) throw new Error(`watch not found: ${action.watchId}`);
+    return watch;
+  }
+  const title = String(action.title || action.watchTitle || "").trim();
+  if (!title) {
+    const open = listWatches(db, { limit: 20 }).filter(
+      (watch) =>
+        watch.status !== "stopped" &&
+        (masterThreadId ? watch.master_thread_id === masterThreadId : true),
+    );
+    if (open.length === 1) return open[0];
+    throw new Error("update_watch needs watchId or title");
+  }
+  const matches = listWatches(db, { limit: 500 }).filter(
+    (watch) =>
+      watch.title === title &&
+      (masterThreadId ? watch.master_thread_id === masterThreadId : true),
+  );
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) {
+    throw new Error(
+      `multiple watches named "${title}"; pass watchId (${matches.map((w) => w.id).join(", ")})`,
+    );
+  }
+  throw new Error(`watch not found by title: ${title}`);
+}
+
+function applyWatchUpdate(db, watch, action) {
+  if (watch.status === "stopped") {
+    throw new Error(
+      `watch ${watch.id} is stopped; create a new watch instead of updating it`,
+    );
+  }
+  const patch = {};
+  let intervalMs = Number(watch.interval_ms) || 10 * 60 * 1000;
+  let expiresAt = Number(watch.expires_at) || Date.now() + 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  if (action.interval !== undefined && action.interval !== null && action.interval !== "") {
+    const parsed = parseDurationMs(action.interval);
+    if (!parsed) throw new Error(`invalid watch interval: ${action.interval}`);
+    intervalMs = Math.max(60 * 1000, parsed);
+    patch.interval_ms = intervalMs;
+  }
+  if (action.expires !== undefined && action.expires !== null && action.expires !== "") {
+    const parsed = parseDurationMs(action.expires);
+    if (!parsed) throw new Error(`invalid watch expires duration: ${action.expires}`);
+    expiresAt = now + parsed;
+  }
+  if (expiresAt <= now) throw new Error("watch expiresAt must be in the future");
+  if (expiresAt < now + intervalMs) {
+    throw new Error("watch expires duration must be at least one interval");
+  }
+  if (action.expires !== undefined && action.expires !== null && action.expires !== "") {
+    patch.expires_at = expiresAt;
+  }
+  if (action.title !== undefined) {
+    const title = String(action.title || "").trim().slice(0, 200);
+    if (!title) throw new Error("watch title cannot be empty");
+    patch.title = title;
+  }
+  if (action.brief !== undefined) {
+    const brief = String(action.brief || "").trim().slice(0, 20000);
+    if (!brief) throw new Error("watch brief cannot be empty");
+    patch.brief = brief;
+  }
+  if (action.maxRuns !== undefined) {
+    if (action.maxRuns === null || action.maxRuns === "" || Number(action.maxRuns) === 0) {
+      patch.max_runs = null;
+    } else {
+      const requestedMaxRuns = Number(action.maxRuns);
+      if (!Number.isFinite(requestedMaxRuns) || requestedMaxRuns < 1) {
+        throw new Error("watch maxRuns must be a positive integer");
+      }
+      const maxRuns = Math.max(1, Math.floor(requestedMaxRuns));
+      if (Number(watch.run_count) >= maxRuns) {
+        throw new Error(
+          `maxRuns (${maxRuns}) is not greater than completed runs (${watch.run_count})`,
+        );
+      }
+      patch.max_runs = maxRuns;
+    }
+  }
+  if (!Object.keys(patch).length) {
+    throw new Error("update_watch needs at least one mutable field");
+  }
+  if (watch.status === "active" && watch.next_run_at !== null && patch.interval_ms) {
+    // Changing cadence starts a fresh interval from now; it never fires an
+    // immediate catch-up tick just because the old timer was closer.
+    patch.next_run_at = now + intervalMs;
+  }
+  const updated = updateWatch(db, watch.id, patch);
+  return { watch: updated, intervalMs, expiresAt };
 }
 
 function eventLine(event) {
@@ -462,7 +562,7 @@ export class Leader {
       "add_task 需要 title 和 brief；acceptance 只写用户明确标准或最小可验证条件；没有把握时省略 category/model/effort，让后端路由。",
       "project 省略表示当前主 Run 项目；不要重复 running/queued 中已有的等价任务；一次最多 5 个 action；cancel/retry/resume 只有用户明确要求才做。",
       "信息不足或用户提到更早对话，输出 lookup（tsk_... 或 chat:关键词），不要猜；系统查 SQLite 后会再调用一次。",
-      "周期/盯评论请求使用 create_watch；立即修复可同时 add_task + create_watch。不要把周期轮询塞进一个长时间 worker。",
+      "周期/盯评论请求使用 create_watch；用户改频率/到期时间用 update_watch；立即修复可同时 add_task + create_watch。不要把周期轮询塞进一个长时间 worker。",
       "边界：不手工编 workflow；mock 不声称真实网页/数据；实时信息派给有联网能力的 worker。",
       "模型/effort 只在用户明确指定或已有 route 时覆盖；否则使用 worker-routes。",
       "不要调用任何工具（exec/read/grep/codemode 等），不要读取文件系统或运行命令；这是非交互 leader 会话。",
@@ -475,6 +575,7 @@ export class Leader {
       'reprioritize {"type":"reprioritize","taskId":"tsk_...","priority":80}',
       'cancel / retry / resume {"type":"cancel|retry|resume","taskId":"tsk_..."}',
       'create_watch {"type":"create_watch","title":"周期检查","brief":"每次 tick 做一次检查/动作；说明何时停止","interval":"10m","expires":"24h","project":"可选项目名","acceptance":"可选"}',
+      'update_watch {"type":"update_watch","watchId":"watch_...","interval":"20m","expires":"24h"}（watchId 或 title 必填一个）',
     ];
     const context = [
       "",
@@ -954,7 +1055,26 @@ export class Leader {
     for (const action of actions) {
       if (action.type === "set_model_routes") continue;
       try {
-        if (action.type === "create_watch") {
+        if (action.type === "update_watch") {
+          try {
+            const watch = watchForUpdate(this.db, action, masterThreadId || null);
+            const result = applyWatchUpdate(this.db, watch, action);
+            applied.push({
+              type: "update_watch",
+              ok: true,
+              watchId: result.watch.id,
+              intervalMs: result.intervalMs,
+              expiresAt: result.expiresAt,
+              nextRunAt: result.watch.next_run_at,
+            });
+          } catch (error) {
+            applied.push({
+              type: "update_watch",
+              ok: false,
+              error: error.message,
+            });
+          }
+        } else if (action.type === "create_watch") {
           let contract;
           try {
             contract = normalizeTaskContract(action);

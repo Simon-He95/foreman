@@ -45,6 +45,25 @@ Otherwise print WATCH_CONTINUE.
 the next run. A failed or blocked tick pauses the watch and notifies the master;
 it does not silently keep retrying an unavailable external system.
 
+### State transitions
+
+| From | Trigger | To | Effect |
+| --- | --- | --- | --- |
+| active | tick due | active | creates one queued task; `next_run_at` becomes null while it runs |
+| active | tick done without `WATCH_STOP` | active | next run = completion time + interval |
+| active | tick done with `WATCH_STOP` | stopped | no next run |
+| active | tick failed/blocked/lost | blocked | no next run until resume |
+| active | user pause | paused | no next run |
+| paused / blocked | user resume | active | next run = now + interval |
+| active / paused / blocked | user cancel or expiry/max runs | stopped | terminal; create a new watch to restart |
+
+Changing the cadence does not create a new watch or reset run history:
+`foreman watch update <id> --interval 20m` keeps the same watch ID. If the
+watch is active, its next run moves to now + the new interval; if a tick is
+already running, the new interval applies when that tick completes. A
+paused/blocked watch keeps no next run until resumed. A stopped watch is
+terminal, so create a new watch instead of updating it.
+
 ## User interaction
 
 The master can create a watch directly:
@@ -83,13 +102,42 @@ foreman watch create "PR #719 follow-up" \
   --interval 10m --expires 24h --project demo-repo
 
 foreman watch list
+foreman watch show <watch-id>
+foreman watch update <watch-id> --interval 20m
 foreman watch pause <watch-id>
 foreman watch resume <watch-id>
 foreman watch cancel <watch-id>
 ```
 
-The master/state card exposes active watches (`WATCHES:`), and task lookup can
-show the `watch_id`/`watch_run` fields on a run.
+The master/state card exposes open watches (`WATCHES:`: active, paused, or
+blocked) with their current interval, and task lookup can show the
+`watch_id`/`watch_run` fields on a run.
+The master can also return `update_watch` with `watchId` (or a unique `title`),
+`interval`, `expires`, or `maxRuns`; it is an in-place update, not a new watch.
+
+## Outages, missed ticks, and notifications
+
+The watch is local control-plane state; the task ledger is authoritative.
+
+| Failure | Behavior |
+| --- | --- |
+| `foreman up` is stopped | No tick is created. `next_run_at` stays in SQLite. On restart, all overdue slots are coalesced into **one** catch-up tick; missed intervals are not replayed one by one. |
+| T3/network unavailable at tick start | The task records a start error and fails once; the watch becomes `blocked`, `next_run_at` is cleared, and a `watch_paused` inbox item plus notification is emitted. Foreman does not blindly retry and risk a duplicate worker. |
+| Network drops while a tick runs | Poll errors do not extend the lease. When the lease expires, Foreman asks T3 to confirm the worker stopped; if it cannot confirm, the task is blocked and the watch pauses rather than starting a second worker. |
+| Watch trigger/DB write fails | The watch stays active, the next attempt is scheduled for the following interval, and a `watch_trigger_failed` inbox item is written. |
+| Notification transport is down | Task completion/failure and watch stop/pause transitions are also persisted in the inbox ledger. The immediate T3 push may be lost during the outage, but the leader sees the durable inbox item after reconnect. A worker start message is best-effort; the task row and state card remain authoritative. |
+| Process crashes mid-tick | On restart, `repairWatches` finds the linked task. If it is still queued/running, the tick is left alone; if terminal, its outcome is applied once; if no task was recorded, the next interval is scheduled. |
+
+Resume a blocked watch after the external service is healthy:
+
+```bash
+foreman watch resume <watch-id>
+```
+
+`watch resume` is intentionally refused for a `stopped` watch; create a new
+watch with the desired cadence and expiry. Cancelling a watch stops future
+ticks; a tick already in flight may still finish, but it cannot resurrect the
+stopped watch.
 
 ## Notifications
 
@@ -124,7 +172,9 @@ does not create a second notification channel or a hidden worker.
   configured route.
 - A watch is local to the Foreman daemon. If `foreman up` is not running, no
   tick is created; on restart, pending/active state and the next due run are
-  read from SQLite.
+  read from SQLite. Overdue intervals coalesce into one catch-up tick.
+- Watch ticks use `maxAttempts: 1`; a network failure pauses the watch instead
+  of duplicating an uncertain worker. Resume after connectivity is restored.
 - A watch does not bypass required checks or force-push. The task brief and
   acceptance must state those constraints explicitly.
 

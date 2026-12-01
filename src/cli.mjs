@@ -1502,18 +1502,110 @@ async function commandWatch(flags, positional = []) {
       }
       return;
     }
+    if (action === "show") {
+      const id = positional[1];
+      if (!id) throw new Error("usage: foreman watch show <watch-id>");
+      const watch = getWatch(db, id);
+      if (!watch) throw new Error(`watch not found: ${id}`);
+      console.log(`id: ${watch.id}`);
+      console.log(`title: ${watch.title}`);
+      console.log(`status: ${watch.status}`);
+      console.log(`interval: ${Math.round(watch.interval_ms / 60000)}m`);
+      console.log(
+        `next: ${watch.next_run_at ? new Date(watch.next_run_at).toISOString() : "-"}`,
+      );
+      console.log(`expires: ${new Date(watch.expires_at).toISOString()}`);
+      console.log(`runs: ${watch.run_count}${watch.max_runs ? `/${watch.max_runs}` : ""}`);
+      console.log(`last task: ${watch.last_task_id || "-"}`);
+      console.log(`project: ${watch.project_path}`);
+      console.log(`brief: ${watch.brief}`);
+      return;
+    }
+    if (action === "update") {
+      const id = positional[1];
+      if (!id) throw new Error("usage: foreman watch update <watch-id> --interval 20m");
+      const watch = getWatch(db, id);
+      if (!watch) throw new Error(`watch not found: ${id}`);
+      if (watch.status === "stopped") {
+        throw new Error(
+          `watch ${id} is stopped; create a new watch instead of updating it`,
+        );
+      }
+      const patch = {};
+      if (flags.interval !== undefined) {
+        const intervalMs = parseWatchDuration(flags.interval);
+        if (!intervalMs) throw new Error(`invalid interval: ${flags.interval}`);
+        patch.interval_ms = Math.max(60 * 1000, intervalMs);
+      }
+      if (flags.expires !== undefined) {
+        const expiresMs = parseWatchDuration(flags.expires);
+        if (!expiresMs) throw new Error(`invalid expires: ${flags.expires}`);
+        if (expiresMs < 60 * 1000) throw new Error("expires must be at least 1m");
+        patch.expires_at = Date.now() + expiresMs;
+        if (patch.expires_at < Date.now() + (patch.interval_ms || watch.interval_ms)) {
+          throw new Error("expires must be at least one interval");
+        }
+      }
+      if (flags["max-runs"] !== undefined) {
+        const maxRuns = Number(flags["max-runs"]);
+        if (!Number.isFinite(maxRuns) || maxRuns < 1) {
+          throw new Error("max-runs must be a positive integer");
+        }
+        if (maxRuns <= Number(watch.run_count)) {
+          throw new Error(
+            `max-runs must be greater than completed runs (${watch.run_count})`,
+          );
+        }
+        patch.max_runs = Math.max(1, Math.floor(maxRuns));
+      }
+      if (flags.title !== undefined) {
+        const title = String(flags.title).trim();
+        if (!title) throw new Error("title cannot be empty");
+        patch.title = title;
+      }
+      if (flags.review === true) patch.review_mode = "on";
+      if (flags["no-review"] === true) patch.review_mode = "off";
+      if (!Object.keys(patch).length) {
+        throw new Error("watch update needs --interval/--expires/--max-runs/--title");
+      }
+      const nextInterval = patch.interval_ms || watch.interval_ms;
+      const nextExpiry = patch.expires_at || watch.expires_at;
+      if (nextExpiry < Date.now() + nextInterval) {
+        throw new Error("watch expiry must be at least one interval away");
+      }
+      if (
+        watch.status === "active" &&
+        watch.next_run_at !== null &&
+        patch.interval_ms
+      ) {
+        patch.next_run_at = Date.now() + patch.interval_ms;
+      }
+      const updated = updateWatch(db, id, patch);
+      console.log(`watch updated: ${updated.id}`);
+      console.log(`interval: ${Math.round(updated.interval_ms / 60000)}m`);
+      console.log(
+        `next: ${updated.next_run_at ? new Date(updated.next_run_at).toISOString() : "-"}`,
+      );
+      return;
+    }
     if (["pause", "resume", "cancel"].includes(action)) {
       const id = positional[1];
       if (!id) throw new Error(`usage: foreman watch ${action} <watch-id>`);
       const watch = getWatch(db, id);
       if (!watch) throw new Error(`watch not found: ${id}`);
       if (action === "pause") {
+        if (watch.status === "stopped") {
+          throw new Error(`watch ${id} is stopped; create a new watch`);
+        }
         updateWatch(db, id, { status: "paused", next_run_at: null });
         console.log(`watch paused: ${id}`);
       } else if (action === "resume") {
+        if (watch.status === "stopped") {
+          throw new Error(`watch ${id} is stopped; create a new watch`);
+        }
         updateWatch(db, id, {
           status: "active",
-          next_run_at: Date.now() + Math.max(1000, watch.interval_ms),
+          next_run_at: Date.now() + Math.max(60000, watch.interval_ms),
         });
         console.log(`watch resumed: ${id}`);
       } else {
@@ -1522,7 +1614,9 @@ async function commandWatch(flags, positional = []) {
       }
       return;
     }
-    throw new Error("usage: foreman watch list|create|pause|resume|cancel ...");
+    throw new Error(
+      "usage: foreman watch list|show|create|update|pause|resume|cancel ...",
+    );
   } finally {
     close(db);
   }
@@ -2301,7 +2395,7 @@ usage:
   foreman backup [--out path]
   foreman compact [--keep-events 20000] [--keep-chat 2000] [--consumed-days 7]
   foreman task prune --done|--failed|--cancelled|--lost [--older-than 30d] [--yes]
-  foreman watch list|create|pause|resume|cancel ...
+  foreman watch list|show|create|update|pause|resume|cancel ...
   foreman reset --yes
   foreman service > ~/Library/LaunchAgents/com.foreman.agent.plist
 

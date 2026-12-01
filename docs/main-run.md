@@ -87,8 +87,10 @@ The ACP surface does not trust a prose claim of dispatch. When a turn creates
 tasks it appends the actual task ids; failed `add_task` actions are shown as
 `派发失败`; if the reply says “已派” but no task was confirmed, it appends a
 warning. A recurring-monitoring action becomes a durable watch; a combined
-fix-plus-monitor request becomes a one-time fix task plus a watch. The watch
-creates fresh one-shot tasks on each tick, so a worker never owns the clock.
+fix-plus-monitor request becomes a one-time fix task plus a watch. A cadence
+change is an in-place `update_watch` (10m to 20m keeps the same watch id). The
+watch creates fresh one-shot tasks on each tick, so a worker never owns the
+clock.
 See [watches](watches.md) for the lifecycle and notification behavior.
 
 ## Prompt budget

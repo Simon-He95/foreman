@@ -2287,6 +2287,41 @@ test("a create_watch action persists a durable one-shot schedule", async () => {
   }
 });
 
+test("update_watch changes cadence in place without creating a second watch", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const created = await leader.applyActions([
+      {
+        type: "create_watch",
+        title: "PR cadence",
+        brief: "Check the PR once.",
+        interval: "10m",
+        expires: "24h",
+        projectPath: dir,
+      },
+    ]);
+    const watchId = created[0].watchId;
+    const before = getWatch(db, watchId);
+    const applied = await leader.applyActions([
+      { type: "update_watch", watchId, interval: "20m" },
+    ]);
+    assert.equal(applied[0].ok, true);
+    const after = getWatch(db, watchId);
+    assert.equal(after.id, before.id);
+    assert.equal(after.interval_ms, 20 * 60 * 1000);
+    assert.equal(after.status, "active");
+    assert.ok(after.next_run_at > Date.now() + 18 * 60 * 1000);
+    const count = db.prepare("SELECT COUNT(*) AS count FROM watches").get();
+    assert.equal(count.count, 1);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("daemon turns a due watch into a one-shot task and stops on WATCH_STOP", async () => {
   const dir = tempDir();
   const config = testConfig(dir, {
@@ -2333,6 +2368,77 @@ test("daemon turns a due watch into a one-shot task and stops on WATCH_STOP", as
     assert.equal(task.watch_run, 1);
     assert.match(task.brief, /one scheduled tick/);
     assert.equal(getWatch(db, watch.id).next_run_at, null);
+    assert.ok(
+      unconsumedInbox(db).some(
+        (item) =>
+          item.kind === "watch_stopped" &&
+          item.payload?.watchId === watch.id,
+      ),
+    );
+  } finally {
+    await daemon.stop().catch(() => {});
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an offline daemon coalesces missed watch intervals into one tick", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, { adapter: "mock" });
+  const db = openDb(config.dbPath);
+  const watch = addWatch(db, {
+    title: "overdue watch",
+    brief: "Check once.",
+    adapter: "mock",
+    projectPath: dir,
+    intervalMs: 10 * 60 * 1000,
+    nextRunAt: Date.now() - 30 * 60 * 1000,
+    expiresAt: Date.now() + 3600000,
+  });
+  const daemon = new Daemon({ db, config, adapters: {}, logger: quiet });
+  try {
+    await daemon.runDueWatches();
+    const current = getWatch(db, watch.id);
+    assert.equal(current.run_count, 1);
+    assert.equal(current.next_run_at, null);
+    const runs = dashboardTasks(db).filter((item) => item.watch_id === watch.id);
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0].watch_run, 1);
+  } finally {
+    await daemon.stop().catch(() => {});
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("daemon stops an active watch when its expiry is reached", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, { adapter: "mock" });
+  const db = openDb(config.dbPath);
+  const watch = addWatch(db, {
+    title: "expiring watch",
+    brief: "Check once.",
+    adapter: "mock",
+    projectPath: dir,
+    intervalMs: 60000,
+    nextRunAt: Date.now() + 60000,
+    expiresAt: Date.now() + 3600000,
+  });
+  updateWatch(db, watch.id, { expires_at: Date.now() - 1 });
+  const daemon = new Daemon({ db, config, adapters: {}, logger: quiet });
+  try {
+    await daemon.tick();
+    const current = getWatch(db, watch.id);
+    assert.equal(current.status, "stopped");
+    assert.equal(current.next_run_at, null);
+    assert.ok(
+      unconsumedInbox(db).some(
+        (item) =>
+          item.kind === "watch_stopped" &&
+          item.payload?.watchId === watch.id &&
+          item.payload?.reason === "expired",
+      ),
+    );
   } finally {
     await daemon.stop().catch(() => {});
     db.close();
@@ -2396,6 +2502,73 @@ test("a stopped watch is not resurrected by a late tick completion", async () =>
     const current = getWatch(db, watch.id);
     assert.equal(current.status, "stopped");
     assert.equal(current.next_run_at, null);
+  } finally {
+    await daemon.stop().catch(() => {});
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a network-like watch start failure pauses the watch instead of retrying blind", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, {
+    adapter: "mock",
+    tickMs: 20,
+    reviewMode: "off",
+    retryDelayMs: 0,
+  });
+  const db = openDb(config.dbPath);
+  const watch = addWatch(db, {
+    title: "network outage watch",
+    brief: "Check once.",
+    adapter: "mock",
+    projectPath: dir,
+    intervalMs: 1000,
+    nextRunAt: Date.now() - 1,
+    expiresAt: Date.now() + 60000,
+    reviewMode: "off",
+  });
+  const daemon = new Daemon({
+    db,
+    config,
+    adapters: {
+      mock: {
+        leaseMs: 1000,
+        async start() {
+          throw Object.assign(new Error("network unreachable"), {
+            retryable: true,
+          });
+        },
+        async stop() {
+          return { stopped: true };
+        },
+        async poll() {
+          return { state: "running" };
+        },
+      },
+    },
+    logger: quiet,
+  });
+  try {
+    await daemon.start();
+    await waitFor(() => {
+      const current = getWatch(db, watch.id);
+      return current.status === "blocked" ? current : null;
+    });
+    await daemon.stop();
+    const current = getWatch(db, watch.id);
+    assert.equal(current.status, "blocked");
+    assert.equal(current.next_run_at, null);
+    const tasks = dashboardTasks(db).filter((item) => item.watch_id === watch.id);
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0].status, "failed");
+    assert.ok(
+      unconsumedInbox(db).some(
+        (item) =>
+          item.kind === "watch_paused" &&
+          item.payload?.watchId === watch.id,
+      ),
+    );
   } finally {
     await daemon.stop().catch(() => {});
     db.close();

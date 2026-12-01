@@ -252,14 +252,21 @@ foreman watch create "PR #719 follow-up" \
   --interval 10m --expires 24h --project demo-repo
 
 foreman watch list
+foreman watch show <watch-id>
+foreman watch update <watch-id> --interval 20m
 foreman watch pause <watch-id>
 foreman watch resume <watch-id>
 foreman watch cancel <watch-id>
 ```
 
-The master can also return `create_watch` directly. The watch creates a
-`[Watch] ...` one-shot task per tick; the worker should print `WATCH_STOP` when
-the terminal condition is reached. See [watches.md](watches.md).
+`watch update` changes cadence/expiry in place and keeps the same watch id and
+run history. Changing an active watch from 10m to 20m moves its next run to
+now + 20m; an in-flight tick applies the new interval on completion.
+
+The master can also return `create_watch` or `update_watch` directly. The watch
+creates a `[Watch] ...` one-shot task per tick; the worker should print
+`WATCH_STOP` when the terminal condition is reached. See
+[watches.md](watches.md) for outage behavior and the state machine.
 
 ## Updates
 

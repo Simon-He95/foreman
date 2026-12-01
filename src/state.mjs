@@ -192,17 +192,19 @@ export function buildStateCard(
   lines.push(
     `TOTALS: total=${c.total} queued=${c.queued} running=${c.running} blocked=${c.blocked} done=${c.done} failed=${c.failed} lost=${c.lost} cancelled=${c.cancelled}`,
   );
-  const activeWatches = listWatches(db, { status: "active", limit: 10 });
+  const openWatches = listWatches(db, { limit: 20 })
+    .filter((watch) => watch.status !== "stopped")
+    .slice(0, 10);
   lines.push(
     `WATCHES: ${
-      activeWatches.length
-        ? activeWatches
+      openWatches.length
+        ? openWatches
             .map(
               (watch) =>
-                `${watch.id}(${oneLine(watch.title, 60)}; every ${Math.round(watch.interval_ms / 60000)}m)`,
+                `${watch.id}(${watch.status}; ${oneLine(watch.title, 60)}; every ${Math.round(watch.interval_ms / 60000)}m)`,
             )
             .join(", ")
-        : "(none active)"
+        : "(none open)"
     }`,
   );
   const update = readUpdateCache(db);
@@ -302,14 +304,19 @@ export function buildLeaderStateCard(
     `PROJECTS: ${listProjects(db).map((project) => project.name).join(", ") || "(none)"}`,
     `TOTALS: total=${c.total} queued=${c.queued} running=${c.running} blocked=${c.blocked} done=${c.done} failed=${c.failed} lost=${c.lost} cancelled=${c.cancelled}`,
   ];
-  const activeWatches = listWatches(db, { status: "active", limit: 10 });
+  const openWatches = listWatches(db, { limit: 20 })
+    .filter((watch) => watch.status !== "stopped")
+    .slice(0, 10);
   lines.push(
     `WATCHES: ${
-      activeWatches.length
-        ? activeWatches
-            .map((watch) => `${watch.id}(${oneLine(watch.title, 60)})`)
+      openWatches.length
+        ? openWatches
+            .map(
+              (watch) =>
+                `${watch.id}(${watch.status}; ${oneLine(watch.title, 60)}; every ${Math.round(watch.interval_ms / 60000)}m)`,
+            )
             .join(", ")
-        : "(none active)"
+        : "(none open)"
     }`,
   );
   const addTaskRows = (label, tasks, format) => {

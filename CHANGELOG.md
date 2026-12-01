@@ -15,6 +15,13 @@ All notable changes to Foreman are documented here. The format follows
   into a one-time immediate task plus a watch; a pure recurring monitor becomes
   a watch instead of a fake long-lived worker. A crash-recovery repair
   reschedules a stranded active watch and applies a linked terminal tick once.
+- `update_watch` / `foreman watch update` changes an existing watch's cadence,
+  expiry, or max runs without creating a duplicate; changing 10m to 20m keeps
+  the same watch id and defers the next tick to now + 20m.
+- Watch outages are explicit: daemon downtime coalesces overdue ticks into one
+  catch-up run, network/start failures pause the watch instead of starting a
+  second worker, and stop/pause/trigger failures persist an inbox item so a
+  dropped T3 notification can be recovered after reconnect.
 
 ### Fixed
 
@@ -26,7 +33,7 @@ All notable changes to Foreman are documented here. The format follows
 
 ### Verification
 
-- `npm test`: 112 passing; cross-platform suite: 2 passing.
+- `npm test`: 116 passing; cross-platform suite: 2 passing.
 
 ## [1.8.3] - 2026-12-01
 

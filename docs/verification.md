@@ -17,17 +17,17 @@ npm pack --dry-run
 npm audit --omit=dev
 ```
 
-`npm test` currently covers 112 tests, including:
+`npm test` currently covers 116 tests, including:
 
 | Area | Representative coverage |
 | --- | --- |
 | Ledger and schema | additive migrations, v7→v9 workspace/watch migration, migration backup, newer-schema refusal, idempotency unique index |
-| Watches | durable create_watch/CLI state, due tick → one-shot task, one-tick brief, WATCH_STOP stop, crash-recovery of a null active slot, no resurrect after stop/pause |
+| Watches | durable create_watch/CLI state, update interval in place without a duplicate, due tick → one-shot task, one-tick brief, WATCH_STOP stop, network-start failure pauses instead of retrying blind, crash-recovery of a null active slot, no resurrect after stop/pause |
 | Task lifecycle | enqueue, claim, lease/heartbeat, retry, cancel, resume, completion contracts, lost-thread reconciliation |
 | Cancellation truthfulness | live-thread cancel is blocked until T3 confirms stop; queued cancel still completes; T3 RPC force-stop is covered by a real smoke |
 | Workspace isolation | clean worktree, artifact/brief-intent worktree, dirty tracked/untracked snapshots, read-only main, no-git/never fail-closed, contract/review inspect the workspace |
 | Review acceptance deduplication | one criterion map, evidence freshness/reuse, skip full suite by default, cross-task boundary, evidence provenance, compact receipts |
-| Main Run contract | requires a meaningful task brief; accepts optional acceptance; compact dispatcher prompt/state; prompt budget/lookup clipping; historical task lookup; durable watches for recurring checks; combined fix/monitor as one-time task plus watch; unavailable automatic route fallback; unsupported tier-effort fallback; minimal model target |
+| Main Run contract | requires a meaningful task brief; accepts optional acceptance; compact dispatcher prompt/state; prompt budget/lookup clipping; historical task lookup; durable watches for recurring checks and in-place `update_watch` cadence; combined fix/monitor as one-time task plus watch; unavailable automatic route fallback; unsupported tier-effort fallback; minimal model target |
 | Verified delivery | risk-scoped automatic T3 review, external-only skip, simple-task skip with reason, explicit mock review, pass/fail verdicts, worktree context, task-project root guard; No-project/Scratch master accepted, ACP delegated task-id receipts, worker/review notification links |
 | HTTP API | auth, Host/Origin checks, body limits, project roots, task actions, dashboard add fallback, `/api/state`, `/api/setup` |
 | Idempotency | DB-level duplicate, HTTP first/duplicate response, CLI `add --idempotency-key`, dashboard-generated key |

@@ -761,12 +761,20 @@ async function handle(message) {
             entry?.watchId,
         )
         .map((entry) => String(entry.watchId));
+      const updatedWatchIds = applied
+        .filter(
+          (entry) =>
+            entry?.type === "update_watch" &&
+            entry?.ok === true &&
+            entry?.watchId,
+        )
+        .map((entry) => String(entry.watchId));
       const actionWarnings = applied
         .filter((entry) => entry?.ok === true && entry?.warning)
         .map((entry) => String(entry.warning));
       const failedActions = applied.filter(
         (entry) =>
-          ["add_task", "create_watch"].includes(entry?.type) &&
+          ["add_task", "create_watch", "update_watch"].includes(entry?.type) &&
           entry?.ok === false,
       );
       const links = delegated.filter((entry) => entry.link);
@@ -794,6 +802,9 @@ async function handle(message) {
       if (confirmedWatchIds.length) {
         answer += `\n\n已创建定时任务：${confirmedWatchIds.join("、")}`;
       }
+      if (updatedWatchIds.length) {
+        answer += `\n\n已更新定时任务：${updatedWatchIds.join("、")}`;
+      }
       if (actionWarnings.length) {
         answer += `\n\n注意：${[...new Set(actionWarnings)].join("；")}`;
       }
@@ -809,12 +820,13 @@ async function handle(message) {
         claimedDispatch &&
         confirmedTaskIds.length === 0 &&
         confirmedWatchIds.length === 0 &&
+        updatedWatchIds.length === 0 &&
         delegated.length === 0
       ) {
         answer += "\n\n⚠️ 没有收到任务创建确认；本次请求没有被派发。请检查主控项目是否在 allowedProjectRoots 内，或重试。";
       }
       if (/(定时|每隔|每\s*\d+\s*分钟|长期监控|轮询|schedule|cron)/i.test(request)) {
-        answer += confirmedWatchIds.length
+        answer += confirmedWatchIds.length || updatedWatchIds.length
           ? "\n\n周期检查已交给 watch；每个 tick 是独立的一次性 task，不会让 worker 长睡。"
           : "\n\n⚠️ 未创建 watch；周期请求不会继续轮询。请用 create_watch / foreman watch，或使用 T3 Workflows/外部 scheduler。";
       }
