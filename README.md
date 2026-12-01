@@ -67,8 +67,10 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   with a summary and findings, not another thread for you to read. See
   [the review gate](docs/review-gate.md).
 - **Durable watches** — periodic checks are SQLite-backed watches that create
-  fresh one-shot tasks, never a worker that sleeps for 24 hours. Each tick uses
-  normal notifications and thread links; see [watches](docs/watches.md).
+  fresh one-shot tasks, never a worker that sleeps for 24 hours. Create, change
+  cadence (10m → 20m), pause, resume, or cancel in one master sentence; the
+  `foreman watch` CLI is optional administration. See
+  [watches](docs/watches.md).
 - **A delivery receipt, not a thread archaeology exercise** — the master receives
   a compact result, acceptance verdict, workspace, and review evidence; full
   review detail stays queryable in the ledger. The complete path from request to

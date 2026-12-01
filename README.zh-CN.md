@@ -29,7 +29,7 @@ Foreman 补的是你和编码 Agent UI 之间的运维层：
 - **持久账本**：任务、租约、attempt、事件、inbox、对话全部落 SQLite；进程重启不会忘记谁在跑。
 - **租约而不是猜测**：worker 静默不等于完成；心跳丢失会重新排队或失败。
 - **完成推送**：终态进入 inbox 并唤醒 leader；你会收到一条开始消息和一条最终回执，不需要守 thread。
-- **持久 watch**：周期性检查由 SQLite 持久化 watch 每隔一段时间创建一个一次性 task，不会让一个 worker 睡 24 小时；每次 start/终态通知都走正常主会话和线程链接。详见 [watches](docs/watches.md)。
+- **持久 watch**：周期性检查由 SQLite 持久化 watch 每隔一段时间创建一个一次性 task，不会让一个 worker 睡 24 小时；创建、改频率（10m → 20m）、暂停、恢复、取消都可以在主会话一句话完成，`foreman watch` 只是可选的管理命令。详见 [watches](docs/watches.md)。
 - **真实派发**：只展示真实 task id；没有 `add_task`/`create_watch` 确认的“已派”话术会明确告警；周期检查注册为持久 watch，而不是长生命周期 worker。
 - **唯一答案**：计数和任务摘要统一来自 SQLite 账本；CLI/面板使用完整状态卡，leader 使用有预算的紧凑状态卡。
 - **完成契约**：可选 token、非空 artifact、内容标记或 git diff，避免“回复了 DONE 但没干活”。

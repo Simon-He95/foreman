@@ -242,9 +242,9 @@ human follow-up.
 
 ## Watches
 
-A watch is a durable periodic check, not a long-lived worker. Use it when a
-task should run again on an interval and report each tick through the normal
-task notification path.
+A watch is a durable periodic check, not a long-lived worker. The primary UX is
+one sentence in the T3 master (“每 10 分钟检查…”, “改成 20 分钟”, “暂停…”)；the
+commands below are optional administration/debugging.
 
 ```bash
 foreman watch create "PR #719 follow-up" \

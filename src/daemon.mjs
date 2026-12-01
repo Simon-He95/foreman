@@ -2,6 +2,7 @@ import {
   addTask,
   appendEvent,
   appendInbox,
+  cancelQueuedWatchTasks,
   dueWatches,
   getMasterFc,
   getTask,
@@ -12,6 +13,7 @@ import {
   runningTasks,
   updateTask,
   updateWatch,
+  watchTickInFlight,
 } from "./db.mjs";
 import { hasContract, verifyContract } from "./contract.mjs";
 import {
@@ -75,8 +77,19 @@ function watchTaskBrief(watch, runCount) {
     `WATCH RUN: ${runCount}`,
     "This is one scheduled tick. Do not wait, sleep, poll, or create another schedule.",
     watch.brief,
-    "When the watch terminal condition is reached (merged/closed/cancelled or the watch deadline), print WATCH_STOP on its own line. Otherwise print WATCH_CONTINUE.",
+    "When the watch terminal condition is reached (merged/closed/cancelled or the watch deadline), print exactly WATCH_STOP on its own final line, with no punctuation or other text. Otherwise print WATCH_CONTINUE.",
   ].join("\n\n");
+}
+
+function isWatchStopResult(text) {
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const cleaned = line
+      .trim()
+      .replace(/^[*_`~#>\s-]+/, "")
+      .replace(/[*_`~\s.!。;；:：-]+$/, "");
+    if (cleaned === "WATCH_STOP") return true;
+  }
+  return false;
 }
 
 function threadReceipt(task, label = "执行线程") {
@@ -374,6 +387,7 @@ export class Daemon {
     for (const watch of active) {
       const ts = Date.now();
       if (watch.expires_at && watch.expires_at <= ts) {
+        cancelQueuedWatchTasks(this.db, watch.id, "watch expired during recovery");
         updateWatch(this.db, watch.id, {
           status: "stopped",
           next_run_at: null,
@@ -392,6 +406,7 @@ export class Daemon {
         continue;
       }
       if (watch.max_runs && watch.run_count >= watch.max_runs) {
+        cancelQueuedWatchTasks(this.db, watch.id, "watch reached max_runs during recovery");
         updateWatch(this.db, watch.id, {
           status: "stopped",
           next_run_at: null,
@@ -433,6 +448,7 @@ export class Daemon {
       )
       .all(now);
     for (const watch of expired) {
+      cancelQueuedWatchTasks(this.db, watch.id, "watch expired before tick");
       updateWatch(this.db, watch.id, {
         status: "stopped",
         next_run_at: null,
@@ -454,87 +470,95 @@ export class Daemon {
   async runDueWatches() {
     const due = dueWatches(this.db);
     for (const watch of due) {
+      const current = getWatch(this.db, watch.id);
+      if (!current || current.status !== "active") continue;
+      if (watchTickInFlight(this.db, current.id)) {
+        updateWatch(this.db, current.id, { next_run_at: null });
+        continue;
+      }
       const ts = Date.now();
-      if (watch.expires_at && watch.expires_at <= ts) {
-        updateWatch(this.db, watch.id, {
+      if (current.expires_at && current.expires_at <= ts) {
+        cancelQueuedWatchTasks(this.db, current.id, "watch expired before tick");
+        updateWatch(this.db, current.id, {
           status: "stopped",
           next_run_at: null,
         });
         appendInbox(this.db, "watch_stopped", null, {
-          watchId: watch.id,
-          title: watch.title,
+          watchId: current.id,
+          title: current.title,
           reason: "expired",
         });
         notifyMaster(
           this.db,
           this.config,
-          `⏹ 定时任务到期：${watch.title}（${watch.id}）\n未再创建新的 tick。`,
-          watch.master_thread_id,
+          `⏹ 定时任务到期：${current.title}（${current.id}）\n未再创建新的 tick。`,
+          current.master_thread_id,
         );
         continue;
       }
-      if (watch.max_runs && watch.run_count >= watch.max_runs) {
-        updateWatch(this.db, watch.id, {
+      if (current.max_runs && current.run_count >= current.max_runs) {
+        cancelQueuedWatchTasks(this.db, current.id, "watch reached max_runs");
+        updateWatch(this.db, current.id, {
           status: "stopped",
           next_run_at: null,
         });
         appendInbox(this.db, "watch_stopped", null, {
-          watchId: watch.id,
-          title: watch.title,
+          watchId: current.id,
+          title: current.title,
           reason: "max_runs",
         });
         notifyMaster(
           this.db,
           this.config,
-          `⏹ 定时任务达到次数上限：${watch.title}（${watch.id}）`,
-          watch.master_thread_id,
+          `⏹ 定时任务达到次数上限：${current.title}（${current.id}）`,
+          current.master_thread_id,
         );
         continue;
       }
-      const runCount = Number(watch.run_count || 0) + 1;
-      const scheduledAt = watch.next_run_at;
+      const runCount = Number(current.run_count || 0) + 1;
+      const scheduledAt = current.next_run_at;
       // No overlapping ticks: clear the due slot while the one-shot task runs.
-      updateWatch(this.db, watch.id, {
-        next_run_at: null,
-        run_count: runCount,
-      });
+      updateWatch(this.db, current.id, { next_run_at: null });
       try {
         const task = addTask(this.db, {
-          title: `[Watch] ${watch.title} · #${runCount}`,
-          brief: watchTaskBrief(watch, runCount),
-          acceptance: watch.acceptance,
-          adapter: watch.adapter || "t3",
-          projectId: watch.project_id,
-          projectPath: watch.project_path,
-          projectKey: watch.project_key,
-          masterThreadId: watch.master_thread_id,
-          category: watch.category || "standard",
-          reviewMode: watch.review_mode || "off",
-          watchId: watch.id,
+          title: `[Watch] ${current.title} · #${runCount}`,
+          brief: watchTaskBrief(current, runCount),
+          acceptance: current.acceptance,
+          adapter: current.adapter || "t3",
+          projectId: current.project_id,
+          projectPath: current.project_path,
+          projectKey: current.project_key,
+          masterThreadId: current.master_thread_id,
+          category: current.category || "standard",
+          reviewMode: current.review_mode || "off",
+          watchId: current.id,
           watchRun: runCount,
           maxAttempts: 1,
-          idempotencyKey: `watch:${watch.id}:${scheduledAt}`,
+          idempotencyKey: `watch:${current.id}:${scheduledAt}`,
         });
-        updateWatch(this.db, watch.id, { last_task_id: task.id });
+        updateWatch(this.db, current.id, {
+          last_task_id: task.id,
+          run_count: Number(task.watch_run) || runCount,
+        });
         appendEvent(this.db, task.id, "watch_queued", {
-          watchId: watch.id,
+          watchId: current.id,
           run: runCount,
           scheduledAt,
         });
       } catch (error) {
-        updateWatch(this.db, watch.id, {
-          next_run_at: Date.now() + Math.max(1000, Number(watch.interval_ms) || 600000),
+        updateWatch(this.db, current.id, {
+          next_run_at: Date.now() + Math.max(1000, Number(current.interval_ms) || 600000),
         });
         appendInbox(this.db, "watch_trigger_failed", null, {
-          watchId: watch.id,
-          title: watch.title,
+          watchId: current.id,
+          title: current.title,
           error: error.message,
         });
         notifyMaster(
           this.db,
           this.config,
-          `⛔ 定时任务触发失败：${watch.title}（${watch.id}）\n${error.message}`,
-          watch.master_thread_id,
+          `⛔ 定时任务触发失败：${current.title}（${current.id}）\n${error.message}`,
+          current.master_thread_id,
         );
       }
     }
@@ -544,11 +568,18 @@ export class Daemon {
     if (!task?.watch_id) return;
     const watch = getWatch(this.db, task.watch_id);
     if (!watch) return;
+    const runCount = Math.max(
+      Number(watch.run_count) || 0,
+      Number(task.watch_run) || 0,
+    );
     // A user pause/cancel (or a prior failure) wins over a late terminal
     // event from a tick that was already in flight. Never resurrect a watch
     // just because its old task completed.
     if (["stopped", "paused", "blocked"].includes(watch.status)) {
-      updateWatch(this.db, watch.id, { last_task_id: task.id });
+      updateWatch(this.db, watch.id, {
+        last_task_id: task.id,
+        run_count: runCount,
+      });
       return;
     }
     if (watch.expires_at && watch.expires_at <= Date.now()) {
@@ -556,7 +587,9 @@ export class Daemon {
         status: "stopped",
         next_run_at: null,
         last_task_id: task.id,
+        run_count: runCount,
       });
+      cancelQueuedWatchTasks(this.db, watch.id, "watch expired before queued tick");
       appendInbox(this.db, "watch_stopped", task.id, {
         watchId: watch.id,
         title: watch.title,
@@ -570,12 +603,14 @@ export class Daemon {
       );
       return;
     }
-    if (watch.max_runs && watch.run_count >= watch.max_runs) {
+    if (watch.max_runs && runCount >= watch.max_runs) {
       updateWatch(this.db, watch.id, {
         status: "stopped",
         next_run_at: null,
         last_task_id: task.id,
+        run_count: runCount,
       });
+      cancelQueuedWatchTasks(this.db, watch.id, "watch reached max_runs before queued tick");
       appendInbox(this.db, "watch_stopped", task.id, {
         watchId: watch.id,
         title: watch.title,
@@ -589,12 +624,14 @@ export class Daemon {
       );
       return;
     }
-    if (status === "done" && /(^|\s)WATCH_STOP(\s|$)/.test(String(task.result || ""))) {
+    if (status === "done" && isWatchStopResult(task.result)) {
       updateWatch(this.db, watch.id, {
         status: "stopped",
         next_run_at: null,
         last_task_id: task.id,
+        run_count: runCount,
       });
+      cancelQueuedWatchTasks(this.db, watch.id, "watch stopped before queued tick");
       appendInbox(this.db, "watch_stopped", task.id, {
         watchId: watch.id,
         title: watch.title,
@@ -613,6 +650,7 @@ export class Daemon {
         status: "active",
         next_run_at: Date.now() + Math.max(1000, Number(watch.interval_ms) || 600000),
         last_task_id: task.id,
+        run_count: runCount,
       });
       return;
     }
@@ -620,7 +658,9 @@ export class Daemon {
       status: "blocked",
       next_run_at: null,
       last_task_id: task.id,
+      run_count: runCount,
     });
+    cancelQueuedWatchTasks(this.db, watch.id, "watch tick entered a terminal failure");
     appendInbox(this.db, "watch_paused", task.id, {
       watchId: watch.id,
       title: watch.title,
@@ -775,6 +815,28 @@ export class Daemon {
     if (slots === 0) return;
     const queued = queuedTasks(this.db, slots);
     for (const task of queued) {
+      if (task.watch_id) {
+        const watch = getWatch(this.db, task.watch_id);
+        const expired = watch?.expires_at && watch.expires_at <= Date.now();
+        const maxed = watch?.max_runs && watch.run_count >= watch.max_runs;
+        if (!watch || watch.status !== "active" || expired || maxed) {
+          const reason = !watch
+            ? "watch row is missing"
+            : `watch is ${watch.status}${expired ? " and expired" : ""}${maxed ? " and at max_runs" : ""}`;
+          updateTask(this.db, task.id, {
+            status: "cancelled",
+            error: `watch tick not started: ${reason}`,
+            lease_until: null,
+            not_before: null,
+            finished_at: Date.now(),
+          });
+          appendEvent(this.db, task.id, "watch_tick_cancelled", {
+            watchId: task.watch_id,
+            reason,
+          });
+          continue;
+        }
+      }
       let workspace;
       try {
         workspace = prepareWorkspace(task, this.config);
@@ -1069,6 +1131,7 @@ export class Daemon {
         `⛔ 验收无法启动：${fresh.title}（${fresh.id}）\n${reason}`,
         fresh.master_thread_id,
       );
+      this.finishWatchTask(getTask(this.db, fresh.id) || fresh, "blocked");
       return getTask(this.db, fresh.id);
     }
 

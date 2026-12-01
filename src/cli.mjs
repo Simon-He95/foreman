@@ -16,6 +16,7 @@ import {
   addTask,
   addWatch,
   backupDb,
+  cancelQueuedWatchTasks,
   compactDb,
   counts,
   dashboardTasks,
@@ -25,7 +26,9 @@ import {
   getTask,
   getWatch,
   getWorkerModelRoutes,
+  latestWatchTask,
   listWatches,
+  watchTickInFlight,
   openDb,
   pruneTasks,
   recentChat,
@@ -1597,18 +1600,41 @@ async function commandWatch(flags, positional = []) {
         if (watch.status === "stopped") {
           throw new Error(`watch ${id} is stopped; create a new watch`);
         }
+        cancelQueuedWatchTasks(db, id, "watch paused before tick");
         updateWatch(db, id, { status: "paused", next_run_at: null });
         console.log(`watch paused: ${id}`);
       } else if (action === "resume") {
         if (watch.status === "stopped") {
           throw new Error(`watch ${id} is stopped; create a new watch`);
         }
-        updateWatch(db, id, {
-          status: "active",
-          next_run_at: Date.now() + Math.max(60000, watch.interval_ms),
-        });
-        console.log(`watch resumed: ${id}`);
+        if (watch.expires_at <= Date.now()) {
+          throw new Error(`watch ${id} is expired; create a new watch`);
+        }
+        const latest = latestWatchTask(db, id);
+        if (
+          latest?.status === "blocked" &&
+          /cannot confirm the old worker stopped|worker may still be live/i.test(
+            latest.error || "",
+          )
+        ) {
+          throw new Error(
+            `watch ${id} has a tick whose stop is unconfirmed; stop it in T3 and cancel the task before resuming`,
+          );
+        }
+        if (watchTickInFlight(db, id)) {
+          updateWatch(db, id, { status: "active", next_run_at: null });
+          console.log(`watch resumed; current tick is still in flight: ${id}`);
+        } else if (watch.status === "active" && watch.next_run_at !== null) {
+          console.log(`watch already active; next unchanged: ${id}`);
+        } else {
+          updateWatch(db, id, {
+            status: "active",
+            next_run_at: Date.now() + Math.max(60000, watch.interval_ms),
+          });
+          console.log(`watch resumed: ${id}`);
+        }
       } else {
+        cancelQueuedWatchTasks(db, id, "watch cancelled before tick");
         updateWatch(db, id, { status: "stopped", next_run_at: null });
         console.log(`watch cancelled: ${id}`);
       }

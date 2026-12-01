@@ -769,12 +769,28 @@ async function handle(message) {
             entry?.watchId,
         )
         .map((entry) => String(entry.watchId));
+      const lifecycleWatches = applied.filter(
+        (entry) =>
+          ["pause_watch", "resume_watch", "cancel_watch"].includes(entry?.type) &&
+          entry?.ok === true &&
+          entry?.watchId,
+      );
+      const lifecycleWatchIds = lifecycleWatches.map((entry) =>
+        String(entry.watchId),
+      );
+      const touchedWatchIds = [
+        ...new Set([
+          ...confirmedWatchIds,
+          ...updatedWatchIds,
+          ...lifecycleWatchIds,
+        ]),
+      ];
       const actionWarnings = applied
         .filter((entry) => entry?.ok === true && entry?.warning)
         .map((entry) => String(entry.warning));
       const failedActions = applied.filter(
         (entry) =>
-          ["add_task", "create_watch", "update_watch"].includes(entry?.type) &&
+          ["add_task", "create_watch", "update_watch", "pause_watch", "resume_watch", "cancel_watch"].includes(entry?.type) &&
           entry?.ok === false,
       );
       const links = delegated.filter((entry) => entry.link);
@@ -805,6 +821,16 @@ async function handle(message) {
       if (updatedWatchIds.length) {
         answer += `\n\n已更新定时任务：${updatedWatchIds.join("、")}`;
       }
+      for (const [type, label] of [
+        ["pause_watch", "已暂停定时任务"],
+        ["resume_watch", "已恢复定时任务"],
+        ["cancel_watch", "已取消定时任务"],
+      ]) {
+        const ids = lifecycleWatches
+          .filter((entry) => entry.type === type)
+          .map((entry) => String(entry.watchId));
+        if (ids.length) answer += `\n\n${label}：${ids.join("、")}`;
+      }
       if (actionWarnings.length) {
         answer += `\n\n注意：${[...new Set(actionWarnings)].join("；")}`;
       }
@@ -819,16 +845,19 @@ async function handle(message) {
       if (
         claimedDispatch &&
         confirmedTaskIds.length === 0 &&
-        confirmedWatchIds.length === 0 &&
-        updatedWatchIds.length === 0 &&
+        touchedWatchIds.length === 0 &&
         delegated.length === 0
       ) {
         answer += "\n\n⚠️ 没有收到任务创建确认；本次请求没有被派发。请检查主控项目是否在 allowedProjectRoots 内，或重试。";
       }
       if (/(定时|每隔|每\s*\d+\s*分钟|长期监控|轮询|schedule|cron)/i.test(request)) {
-        answer += confirmedWatchIds.length || updatedWatchIds.length
-          ? "\n\n周期检查已交给 watch；每个 tick 是独立的一次性 task，不会让 worker 长睡。"
-          : "\n\n⚠️ 未创建 watch；周期请求不会继续轮询。请用 create_watch / foreman watch，或使用 T3 Workflows/外部 scheduler。";
+        if (confirmedWatchIds.length || updatedWatchIds.length) {
+          answer +=
+            "\n\n周期检查已交给 watch；每个 tick 是独立的一次性 task，不会让 worker 长睡。";
+        } else if (!lifecycleWatchIds.length) {
+          answer +=
+            "\n\n⚠️ 未创建 watch；周期请求不会继续轮询。请用 create_watch / foreman watch，或使用 T3 Workflows/外部 scheduler。";
+        }
       }
       promptUpdate(sessionId, answer);
       reply(id, { stopReason: "end_turn" });

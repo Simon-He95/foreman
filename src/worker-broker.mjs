@@ -1,11 +1,14 @@
 import {
   appendEvent,
+  appendInbox,
   getTask,
+  getWatch,
   getWorker,
   listWorkers,
   newId,
   touchWorker,
   updateTask,
+  updateWatch,
   upsertWorker,
 } from "./db.mjs";
 import {
@@ -117,6 +120,28 @@ export function claimTasksForWorker(db, config, { workerId, limit } = {}) {
 
   const claimed = [];
   for (const task of candidates) {
+    if (task.watch_id) {
+      const watch = getWatch(db, task.watch_id);
+      const expired = watch?.expires_at && watch.expires_at <= Date.now();
+      const maxed = watch?.max_runs && watch.run_count >= watch.max_runs;
+      if (!watch || watch.status !== "active" || expired || maxed) {
+        const reason = !watch
+          ? "watch row is missing"
+          : `watch is ${watch.status}${expired ? " and expired" : ""}${maxed ? " and at max_runs" : ""}`;
+        updateTask(db, task.id, {
+          status: "cancelled",
+          error: `watch tick not started: ${reason}`,
+          lease_until: null,
+          not_before: null,
+          finished_at: Date.now(),
+        });
+        appendEvent(db, task.id, "watch_tick_cancelled", {
+          watchId: task.watch_id,
+          reason,
+        });
+        continue;
+      }
+    }
     const target =
       task.adapter === "t3"
         ? resolveTargetPlan(
@@ -157,6 +182,22 @@ export function claimTasksForWorker(db, config, { workerId, limit } = {}) {
         warnings: target.validation.warnings,
         suggestions: target.validation.suggestions,
       });
+      if (task.watch_id) {
+        const watch = getWatch(db, task.watch_id);
+        if (watch?.status === "active") {
+          updateWatch(db, watch.id, {
+            status: "blocked",
+            next_run_at: null,
+            last_task_id: task.id,
+          });
+          appendInbox(db, "watch_paused", task.id, {
+            watchId: watch.id,
+            title: watch.title,
+            status: "blocked",
+            error: "worker preflight rejected the watch tick",
+          });
+        }
+      }
       continue;
     }
     const ts = Date.now();

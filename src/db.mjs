@@ -965,6 +965,46 @@ export function latestWatchTask(db, watchId) {
   );
 }
 
+export function watchTickInFlight(db, watchId) {
+  const task = latestWatchTask(db, watchId);
+  return Boolean(task && ["queued", "running"].includes(task.status));
+}
+
+export function cancelQueuedWatchTasks(db, watchId, reason = "watch is not active") {
+  const rows = db
+    .prepare("SELECT * FROM tasks WHERE watch_id = ? AND status = 'queued'")
+    .all(watchId);
+  for (const task of rows) {
+    updateTask(db, task.id, {
+      status: "cancelled",
+      error: reason,
+      lease_until: null,
+      not_before: null,
+      finished_at: Date.now(),
+    });
+    appendEvent(db, task.id, "watch_tick_cancelled", {
+      watchId,
+      reason,
+    });
+  }
+  return rows.length;
+}
+
+export function listOpenWatches(db, { limit = 10, masterThreadId = null } = {}) {
+  if (masterThreadId) {
+    return db
+      .prepare(
+        "SELECT * FROM watches WHERE status <> 'stopped' AND master_thread_id = ? ORDER BY created_at DESC LIMIT ?",
+      )
+      .all(String(masterThreadId), limit);
+  }
+  return db
+    .prepare(
+      "SELECT * FROM watches WHERE status <> 'stopped' ORDER BY created_at DESC LIMIT ?",
+    )
+    .all(limit);
+}
+
 export function dueWatches(db, at = Date.now(), limit = 50) {
   return db
     .prepare(

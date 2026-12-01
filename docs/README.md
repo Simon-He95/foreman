@@ -89,3 +89,5 @@ ledger, queue, and maintenance. The T3 master remains the primary one-session
 interface.
 
 - [Watches](watches.md) — durable periodic checks without a long-lived worker.
+
+- [Watch design](watch-design.md) — internal data model, tick algorithm, recovery, and failure semantics.

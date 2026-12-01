@@ -2,8 +2,8 @@ import path from "node:path";
 import {
   counts,
   listTasks,
+  listOpenWatches,
   listProjects,
-  listWatches,
   listWorkers,
   recentTerminalTasks,
   runningTasks,
@@ -192,9 +192,7 @@ export function buildStateCard(
   lines.push(
     `TOTALS: total=${c.total} queued=${c.queued} running=${c.running} blocked=${c.blocked} done=${c.done} failed=${c.failed} lost=${c.lost} cancelled=${c.cancelled}`,
   );
-  const openWatches = listWatches(db, { limit: 20 })
-    .filter((watch) => watch.status !== "stopped")
-    .slice(0, 10);
+  const openWatches = listOpenWatches(db, { limit: 10 });
   lines.push(
     `WATCHES: ${
       openWatches.length
@@ -304,9 +302,10 @@ export function buildLeaderStateCard(
     `PROJECTS: ${listProjects(db).map((project) => project.name).join(", ") || "(none)"}`,
     `TOTALS: total=${c.total} queued=${c.queued} running=${c.running} blocked=${c.blocked} done=${c.done} failed=${c.failed} lost=${c.lost} cancelled=${c.cancelled}`,
   ];
-  const openWatches = listWatches(db, { limit: 20 })
-    .filter((watch) => watch.status !== "stopped")
-    .slice(0, 10);
+  const openWatches = listOpenWatches(db, {
+    limit: 10,
+    masterThreadId: selectedMasterThreadId || null,
+  });
   lines.push(
     `WATCHES: ${
       openWatches.length

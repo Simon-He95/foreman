@@ -41,9 +41,11 @@ When the watch terminal condition is reached, print WATCH_STOP on its own line.
 Otherwise print WATCH_CONTINUE.
 ```
 
-`WATCH_STOP` stops the watch. A successful tick without that marker schedules
-the next run. A failed or blocked tick pauses the watch and notifies the master;
-it does not silently keep retrying an unavailable external system.
+`WATCH_STOP` stops the watch. The marker must be the final meaningful line,
+optionally wrapped in Markdown bold/backticks; a sentence that merely quotes the
+instruction is not a stop. A successful tick without that marker schedules the
+next run. A failed or blocked tick pauses the watch and notifies the master; it
+does not silently keep retrying an unavailable external system.
 
 ### State transitions
 
@@ -65,6 +67,25 @@ paused/blocked watch keeps no next run until resumed. A stopped watch is
 terminal, so create a new watch instead of updating it.
 
 ## User interaction
+
+The T3 master is the primary interface. The user does **not** need to open a
+terminal or run `foreman watch ...`; those commands are for administration,
+debugging, or creating a watch while the master is unavailable. The state card
+already gives the master the open watch ids, titles, statuses, and intervals.
+
+One sentence is enough:
+
+- “每 10 分钟检查 PR #719；发现问题就修复、测试，通过后 review/merge；merged 或 24 小时后停止。”
+- “把 PR #719 的检查改成每 20 分钟。”
+- “先暂停 PR #719 的 watch，修完别的东西再恢复。”
+- “取消 PR #719 的 watch。”
+- “现在有哪些 watch？”
+
+The leader translates these into `create_watch`, `update_watch`,
+`pause_watch`, `resume_watch`, or `cancel_watch` actions. “这个”/“刚才那个”
+resolves when exactly one open watch matches; with multiple watches the leader
+must use its id or unique title. A stopped watch is terminal, so “恢复” asks to
+create a new one.
 
 The master can create a watch directly:
 
@@ -110,10 +131,14 @@ foreman watch cancel <watch-id>
 ```
 
 The master/state card exposes open watches (`WATCHES:`: active, paused, or
-blocked) with their current interval, and task lookup can show the
-`watch_id`/`watch_run` fields on a run.
+blocked) with their current interval, scoped to the current master, and task
+lookup shows the `watch_id`/`watch_run` fields on a run. The card queries open
+rows directly, so newer stopped watches cannot hide an older active one.
 The master can also return `update_watch` with `watchId` (or a unique `title`),
 `interval`, `expires`, or `maxRuns`; it is an in-place update, not a new watch.
+Lifecycle actions are `pause_watch`, `resume_watch`, and `cancel_watch`, each
+accepting the same id/title resolution. No command-line step is required for
+these operations when the T3 master is available.
 
 ## Outages, missed ticks, and notifications
 
@@ -136,8 +161,10 @@ foreman watch resume <watch-id>
 
 `watch resume` is intentionally refused for a `stopped` watch; create a new
 watch with the desired cadence and expiry. Cancelling a watch stops future
-ticks; a tick already in flight may still finish, but it cannot resurrect the
-stopped watch.
+ticks and cancels a queued, not-yet-started tick. A tick already in flight may
+still finish, but it cannot resurrect the stopped watch. Resume is also refused
+when the last tick's stop is unconfirmed, because a new tick could overlap a
+worker that is still live.
 
 ## Notifications
 
@@ -162,6 +189,10 @@ does not create a second notification channel or a hidden worker.
   once; a crash cannot strand the watch forever.
 - A user pause/cancel wins over a late terminal event from an in-flight tick.
   A stopped/paused watch is never resurrected by its old task finishing.
+  Pausing/cancelling/expiring a watch also cancels a **queued** tick that has
+  not started; a tick already running may finish but cannot arm another.
+- Resuming while a tick is still running does not arm a second tick; the current
+  tick's completion arms the next interval.
 - A watch tick uses the normal project-root validation, task lease, retry/block
   behavior, and completion contract/review paths.
 - Watch runs are operational checks by default (`reviewMode: "off"`). Set
@@ -204,3 +235,5 @@ The watch title should describe the target; the brief should describe one tick,
 the stopping condition, and the no-force-merge safety rules. The worker prints
 `WATCH_STOP` after an actual terminal condition so the scheduler does not keep
 polling a merged/closed PR.
+
+Internal design and invariants: [watch-design.md](watch-design.md).

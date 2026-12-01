@@ -18,6 +18,13 @@ All notable changes to Foreman are documented here. The format follows
 - `update_watch` / `foreman watch update` changes an existing watch's cadence,
   expiry, or max runs without creating a duplicate; changing 10m to 20m keeps
   the same watch id and defers the next tick to now + 20m.
+- Watch lifecycle is master-first: `pause_watch`, `resume_watch`, and
+  `cancel_watch` work in one T3 conversation sentence; `foreman watch` remains
+  an optional admin/debug surface.
+- Watch stop detection now accepts a Markdown-wrapped final `WATCH_STOP` but
+  ignores a sentence that merely quotes the instruction; queued ticks are
+  cancelled on pause/cancel/expiry, resume cannot overlap an in-flight tick,
+  and open watches are queried directly so stopped rows cannot hide them.
 - Watch outages are explicit: daemon downtime coalesces overdue ticks into one
   catch-up run, network/start failures pause the watch instead of starting a
   second worker, and stop/pause/trigger failures persist an inbox item so a
@@ -33,7 +40,7 @@ All notable changes to Foreman are documented here. The format follows
 
 ### Verification
 
-- `npm test`: 116 passing; cross-platform suite: 2 passing.
+- `npm test`: 124 passing; cross-platform suite: 2 passing.
 
 ## [1.8.3] - 2026-12-01
 

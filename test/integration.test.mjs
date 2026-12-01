@@ -2287,6 +2287,44 @@ test("a create_watch action persists a durable one-shot schedule", async () => {
   }
 });
 
+test("a worker quoting the WATCH_STOP instruction does not stop the watch", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, { adapter: "mock" });
+  const db = openDb(config.dbPath);
+  const watch = addWatch(db, {
+    title: "not stopped",
+    brief: "Check once.",
+    adapter: "mock",
+    projectPath: dir,
+    intervalMs: 60000,
+    nextRunAt: Date.now() + 60000,
+    expiresAt: Date.now() + 3600000,
+  });
+  const task = addTask(db, {
+    title: "tick",
+    brief: "tick",
+    adapter: "mock",
+    projectPath: dir,
+    watchId: watch.id,
+    watchRun: 1,
+  });
+  updateTask(db, task.id, {
+    status: "done",
+    result: "Print WATCH_STOP on its own final line.",
+  });
+  const daemon = new Daemon({ db, config, adapters: {}, logger: quiet });
+  try {
+    daemon.finishWatchTask(getTask(db, task.id), "done");
+    const current = getWatch(db, watch.id);
+    assert.equal(current.status, "active");
+    assert.ok(current.next_run_at > Date.now());
+  } finally {
+    await daemon.stop().catch(() => {});
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("update_watch changes cadence in place without creating a second watch", async () => {
   const dir = tempDir();
   const config = testConfig(dir);
@@ -2314,8 +2352,155 @@ test("update_watch changes cadence in place without creating a second watch", as
     assert.equal(after.interval_ms, 20 * 60 * 1000);
     assert.equal(after.status, "active");
     assert.ok(after.next_run_at > Date.now() + 18 * 60 * 1000);
+    const duplicate = await leader.applyActions([
+      {
+        type: "create_watch",
+        title: "PR cadence",
+        brief: "Check the PR once.",
+        interval: "10m",
+        expires: "24h",
+        projectPath: dir,
+      },
+    ]);
+    assert.equal(duplicate[0].watchId, watchId);
+    assert.equal(duplicate[0].deduped, true);
     const count = db.prepare("SELECT COUNT(*) AS count FROM watches").get();
     assert.equal(count.count, 1);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the master can pause, resume, and cancel a watch without the CLI", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const created = await leader.applyActions([
+      {
+        type: "create_watch",
+        title: "one-sentence watch",
+        brief: "Check once.",
+        interval: "10m",
+        expires: "24h",
+        projectPath: dir,
+      },
+    ]);
+    const watchId = created[0].watchId;
+    const paused = await leader.applyActions([
+      { type: "pause_watch", watchId },
+    ]);
+    assert.equal(paused[0].ok, true);
+    assert.equal(getWatch(db, watchId).status, "paused");
+    assert.equal(getWatch(db, watchId).next_run_at, null);
+    const resumed = await leader.applyActions([
+      { type: "resume_watch", title: "one-sentence watch" },
+    ]);
+    assert.equal(resumed[0].ok, true);
+    assert.equal(getWatch(db, watchId).status, "active");
+    assert.ok(getWatch(db, watchId).next_run_at > Date.now());
+    const cancelled = await leader.applyActions([
+      { type: "cancel_watch", watchId },
+    ]);
+    assert.equal(cancelled[0].ok, true);
+    assert.equal(getWatch(db, watchId).status, "stopped");
+    assert.equal(getWatch(db, watchId).next_run_at, null);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pausing a watch cancels its queued tick before it can start", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, { adapter: "mock" });
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const created = await leader.applyActions([
+      {
+        type: "create_watch",
+        title: "queued then paused",
+        brief: "Check once.",
+        projectPath: dir,
+      },
+    ]);
+    const watchId = created[0].watchId;
+    const tick = addTask(db, {
+      title: "queued tick",
+      brief: "tick",
+      adapter: "mock",
+      projectPath: dir,
+      watchId,
+      watchRun: 1,
+    });
+    await leader.applyActions([{ type: "pause_watch", watchId }]);
+    assert.equal(getTask(db, tick.id).status, "cancelled");
+    let starts = 0;
+    const daemon = new Daemon({
+      db,
+      config,
+      adapters: {
+        mock: {
+          async start() {
+            starts += 1;
+            return { threadId: "must-not-start" };
+          },
+          async poll() {
+            return { state: "running" };
+          },
+          async stop() {
+            return { stopped: true };
+          },
+        },
+      },
+      logger: quiet,
+    });
+    await daemon.tick();
+    await daemon.stop();
+    assert.equal(starts, 0);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resuming a watch with a running tick does not arm a second tick", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const created = await leader.applyActions([
+      {
+        type: "create_watch",
+        title: "running tick",
+        brief: "Check once.",
+        projectPath: dir,
+      },
+    ]);
+    const watchId = created[0].watchId;
+    const tick = addTask(db, {
+      title: "running tick",
+      brief: "tick",
+      adapter: "mock",
+      projectPath: dir,
+      watchId,
+      watchRun: 1,
+    });
+    updateTask(db, tick.id, { status: "running" });
+    updateWatch(db, watchId, { next_run_at: null });
+    await leader.applyActions([{ type: "resume_watch", watchId }]);
+    assert.equal(getWatch(db, watchId).status, "active");
+    assert.equal(getWatch(db, watchId).next_run_at, null);
+    const daemon = new Daemon({ db, config, adapters: {}, logger: quiet });
+    await daemon.runDueWatches();
+    assert.equal(
+      dashboardTasks(db).filter((item) => item.watch_id === watchId).length,
+      1,
+    );
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -2350,7 +2535,7 @@ test("daemon turns a due watch into a one-shot task and stops on WATCH_STOP", as
           return { threadId: "watch-worker" };
         },
         async poll() {
-          return { state: "done", result: "WATCH_STOP" };
+          return { state: "done", result: "**WATCH_STOP**" };
         },
       },
     },
@@ -2411,6 +2596,77 @@ test("an offline daemon coalesces missed watch intervals into one tick", async (
   }
 });
 
+test("max_runs cancels a final queued tick instead of starting it", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, { adapter: "mock" });
+  const db = openDb(config.dbPath);
+  const watch = addWatch(db, {
+    title: "maxed watch",
+    brief: "Check once.",
+    adapter: "mock",
+    projectPath: dir,
+    intervalMs: 60000,
+    nextRunAt: Date.now() - 1,
+    expiresAt: Date.now() + 3600000,
+    maxRuns: 1,
+  });
+  const daemon = new Daemon({ db, config, adapters: {}, logger: quiet });
+  try {
+    await daemon.runDueWatches();
+    const tick = dashboardTasks(db).find((item) => item.watch_id === watch.id);
+    assert.ok(tick);
+    daemon.repairWatches();
+    assert.equal(getWatch(db, watch.id).status, "stopped");
+    assert.equal(getTask(db, tick.id).status, "cancelled");
+  } finally {
+    await daemon.stop().catch(() => {});
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resume refuses an unconfirmed live watch tick", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const created = await leader.applyActions([
+      {
+        type: "create_watch",
+        title: "unsafe resume",
+        brief: "Check once.",
+        projectPath: dir,
+      },
+    ]);
+    const watchId = created[0].watchId;
+    const tick = addTask(db, {
+      title: "unsafe tick",
+      brief: "tick",
+      adapter: "mock",
+      projectPath: dir,
+      watchId,
+      watchRun: 1,
+    });
+    updateTask(db, tick.id, {
+      status: "blocked",
+      error:
+        "cannot confirm the old worker stopped; the worker may still be live",
+    });
+    updateWatch(db, watchId, { next_run_at: null });
+    const applied = await leader.applyActions([
+      { type: "resume_watch", watchId },
+    ]);
+    assert.equal(applied[0].ok, false);
+    assert.match(applied[0].error, /stop is unconfirmed/);
+    assert.equal(getWatch(db, watchId).status, "active");
+    assert.equal(getWatch(db, watchId).next_run_at, null);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("daemon stops an active watch when its expiry is reached", async () => {
   const dir = tempDir();
   const config = testConfig(dir, { adapter: "mock" });
@@ -2441,6 +2697,38 @@ test("daemon stops an active watch when its expiry is reached", async () => {
     );
   } finally {
     await daemon.stop().catch(() => {});
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("state card finds an active watch even behind many stopped watches", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const active = addWatch(db, {
+      title: "visible active",
+      brief: "Check once.",
+      adapter: "mock",
+      projectPath: dir,
+      intervalMs: 60000,
+      expiresAt: Date.now() + 3600000,
+    });
+    for (let index = 0; index < 21; index += 1) {
+      addWatch(db, {
+        title: `stopped ${index}`,
+        brief: "Old.",
+        adapter: "mock",
+        projectPath: dir,
+        intervalMs: 60000,
+        expiresAt: Date.now() + 3600000,
+        status: "stopped",
+      });
+    }
+    const card = buildStateCard(db, config);
+    assert.match(card, new RegExp(active.id));
+  } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -2622,6 +2910,32 @@ test("compacted context can recover older task progress through lookup", async (
       lookupData: recovered,
     });
     assert.match(withLookup, /OLD_TASK_RESULT/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a one-time task mentioning a polling bug is not converted to a watch", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const applied = await leader.applyActions([
+      {
+        type: "add_task",
+        title: "修复 polling 死循环",
+        brief: "修复 polling 死循环并加测试",
+        projectPath: dir,
+      },
+    ]);
+    assert.equal(applied[0].type, "add_task");
+    assert.equal(applied[0].ok, true);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM watches").get().count,
+      0,
+    );
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });

@@ -17,12 +17,12 @@ npm pack --dry-run
 npm audit --omit=dev
 ```
 
-`npm test` currently covers 116 tests, including:
+`npm test` currently covers 124 tests, including:
 
 | Area | Representative coverage |
 | --- | --- |
 | Ledger and schema | additive migrations, v7→v9 workspace/watch migration, migration backup, newer-schema refusal, idempotency unique index |
-| Watches | durable create_watch/CLI state, update interval in place without a duplicate, due tick → one-shot task, one-tick brief, WATCH_STOP stop, network-start failure pauses instead of retrying blind, crash-recovery of a null active slot, no resurrect after stop/pause |
+| Watches | durable create_watch/CLI state, one-sentence leader pause/resume/cancel, update interval in place without a duplicate, due tick → one-shot task, one-tick brief, exact/Markdown WATCH_STOP while ignoring quoted instruction, queued-tick cancellation on pause/stop/max, no overlapping resume, unconfirmed-stop resume refusal, network-start failure pauses instead of retrying blind, crash-recovery of a null active slot, no resurrect after stop/pause, open-watch visibility beyond stopped rows |
 | Task lifecycle | enqueue, claim, lease/heartbeat, retry, cancel, resume, completion contracts, lost-thread reconciliation |
 | Cancellation truthfulness | live-thread cancel is blocked until T3 confirms stop; queued cancel still completes; T3 RPC force-stop is covered by a real smoke |
 | Workspace isolation | clean worktree, artifact/brief-intent worktree, dirty tracked/untracked snapshots, read-only main, no-git/never fail-closed, contract/review inspect the workspace |
