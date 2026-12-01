@@ -4366,6 +4366,71 @@ test("notifyMaster pushes to the bound T3 master thread", async () => {
   }
 });
 
+test("daemon notifications carry the worker thread link", async () => {
+  const dir = tempDir();
+  const out = path.join(dir, "t3-notify-args.txt");
+  const script = path.join(dir, "fake-t3-notify.sh");
+  fs.writeFileSync(
+    script,
+    `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(out)}\n`,
+    { mode: 0o755 },
+  );
+  const config = testConfig(dir, {
+    adapter: "t3",
+    t3Bin: script,
+    reviewMode: "off",
+    workspaceMode: "never",
+  });
+  const db = openDb(config.dbPath);
+  const daemon = new Daemon({
+    db,
+    config,
+    adapters: {
+      t3: {
+        leaseMs: 1000,
+        async start() {
+          return {
+            threadId: "worker-thread",
+            link: "https://app.t3.codes/threads/project/worker-thread",
+          };
+        },
+        async poll() {
+          return { state: "done", result: "notification link test" };
+        },
+      },
+    },
+    logger: quiet,
+  });
+  try {
+    const task = addTask(db, {
+      title: "notification link",
+      brief: "duration=10ms",
+      adapter: "t3",
+      projectPath: dir,
+      masterThreadId: "mcp:notify-master",
+    });
+    await daemon.start();
+    await waitFor(() => {
+      const current = getTask(db, task.id);
+      return current.status === "done" ? current : null;
+    });
+    await waitFor(
+      () =>
+        fs.existsSync(out) &&
+        fs.readFileSync(out, "utf8").includes("worker-thread"),
+    );
+    assert.match(
+      fs.readFileSync(out, "utf8"),
+      /https:\/\/app\.t3\.codes\/threads\/project\/worker-thread/,
+    );
+    await daemon.stop();
+  } finally {
+    await daemon.stop().catch(() => {});
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("notifyMasterAsync reports a failed T3 send", async () => {
   const dir = tempDir();
   const script = path.join(dir, "fake-t3-fail.sh");

@@ -17,7 +17,7 @@ npm pack --dry-run
 npm audit --omit=dev
 ```
 
-`npm test` currently covers 106 tests, including:
+`npm test` currently covers 107 tests, including:
 
 | Area | Representative coverage |
 | --- | --- |
@@ -27,7 +27,7 @@ npm audit --omit=dev
 | Workspace isolation | clean worktree, artifact/brief-intent worktree, dirty tracked/untracked snapshots, read-only main, no-git/never fail-closed, contract/review inspect the workspace |
 | Review acceptance deduplication | one criterion map, evidence freshness/reuse, skip full suite by default, cross-task boundary, evidence provenance, compact receipts |
 | Main Run contract | requires a meaningful brief; accepts optional acceptance; compact dispatcher prompt/state; prompt budget/lookup clipping; historical task lookup; recurring-monitor rejection; unsupported tier-effort fallback; minimal model target |
-| Verified delivery | risk-scoped automatic T3 review, external-only skip, simple-task skip with reason, explicit mock review, pass/fail verdicts, worktree context, master-project root guard (new and stored bindings), ACP delegated task-id receipts |
+| Verified delivery | risk-scoped automatic T3 review, external-only skip, simple-task skip with reason, explicit mock review, pass/fail verdicts, worktree context, master-project root guard (new and stored bindings), ACP delegated task-id receipts, worker/review notification links |
 | HTTP API | auth, Host/Origin checks, body limits, project roots, task actions, dashboard add fallback, `/api/state`, `/api/setup` |
 | Idempotency | DB-level duplicate, HTTP first/duplicate response, CLI `add --idempotency-key`, dashboard-generated key |
 | Observability | `/api/health` readiness, `/api/metrics` counters/latencies, `doctor --json` shape and optional checks |

@@ -65,6 +65,11 @@ function workspaceReceipt(task) {
   return `主 checkout${Number(task.workspace_dirty || 0) === 1 ? "（dirty，只读）" : "（clean）"}`;
 }
 
+function threadReceipt(task, label = "执行线程") {
+  const link = task?.thread_link || task?.thread_id;
+  return link ? `${label}：${link}` : null;
+}
+
 function reviewChecksReceipt(parsed) {
   const checks = parsed?.checks || {};
   const parts = [
@@ -546,7 +551,7 @@ export class Daemon {
             });
           }
         }
-        if (started.link && !task.review_of) {
+        if (!task.review_of && (started.link || started.threadId)) {
           const model = task.model ? String(task.model) : null;
           notifyMaster(
             this.db,
@@ -554,8 +559,13 @@ export class Daemon {
             [
               `▶️ 开始：${task.title}（${task.id}）${model ? ` · ${model}` : ""}${task.effort ? ` / ${task.effort}` : ""}`,
               `工作区：${workspaceReceipt(updated)}`,
-              started.link,
-            ].join("\n"),
+              threadReceipt({
+                thread_link: started.link,
+                thread_id: started.threadId,
+              }),
+            ]
+              .filter(Boolean)
+              .join("\n"),
             task.master_thread_id,
           );
         }
@@ -699,7 +709,7 @@ export class Daemon {
         notifyMaster(
           this.db,
           this.config,
-          `⛔ 验收线程失联：${parent.title}（${parent.id}）\n${reasonText}\n审查线程：${fresh.id}`,
+          `⛔ 验收线程失联：${parent.title}（${parent.id}）\n${reasonText}\n${threadReceipt(fresh, "验收线程") || `验收线程：${fresh.id}`}`,
           parent.master_thread_id,
         );
       }
@@ -904,10 +914,11 @@ export class Daemon {
       `验收摘要：${shortText(parsed.summary, summaryLimit)}`,
       `验收：pass · ${reviewChecksReceipt(parsed)}`,
       `工作区：${workspaceReceipt(parent)}`,
+      threadReceipt(parent),
+      threadReceipt(review, "验收线程"),
       fullDetail
         ? `耗时：${formatDuration(ts - (parent.started_at || parent.created_at))}`
         : null,
-      `验收线程：${review.id}`,
       "需要完整过程或细节，直接在主会话里问 Foreman。",
     ].filter(Boolean);
     const blockedReceipt = [
@@ -918,7 +929,8 @@ export class Daemon {
       blockers ? `问题：\n${blockers}` : null,
       `验收：${parsed.verdict} · ${reviewChecksReceipt(parsed)}`,
       `工作区：${workspaceReceipt(parent)}`,
-      `验收线程：${review.id}`,
+      threadReceipt(parent),
+      threadReceipt(review, "验收线程"),
       "需要完整过程或细节，直接在主会话里问 Foreman。",
     ].filter(Boolean);
     const notification = (passed ? passReceipt : blockedReceipt).join("\n");
@@ -1082,7 +1094,7 @@ export class Daemon {
         this.config,
         `${
           fresh.adapter === "mock" ? "🧪 MOCK " : ""
-        }✅ 完成：${fresh.title}（${fresh.id}）· ${formatDuration(ts - (fresh.started_at || fresh.created_at))}\n${shortText(asText(outcome.result) || "", this.config.notifyDetail === "full" ? 1200 : 220)}\n工作区：${workspaceReceipt(fresh)}\n\n${
+        }✅ 完成：${fresh.title}（${fresh.id}）· ${formatDuration(ts - (fresh.started_at || fresh.created_at))}\n${shortText(asText(outcome.result) || "", this.config.notifyDetail === "full" ? 1200 : 220)}\n工作区：${workspaceReceipt(fresh)}\n${threadReceipt(fresh) || "执行线程：-"}\n\n${
           fresh.adapter === "mock"
             ? "这是演练结果，不是真实执行。需要真实数据请在 foreman.config.json 设置 adapter=t3，并把 default project adapter 切到 t3。"
             : "需要完整过程或细节，直接在主会话里问 Foreman。"
@@ -1104,7 +1116,7 @@ export class Daemon {
       notifyMaster(
         this.db,
         this.config,
-        `❌ 失败：${fresh.title}（${fresh.id}）\n${String(error || "").slice(0, 1200)}\n\n需要完整过程或细节，直接在主会话里问 Foreman。`,
+        `❌ 失败：${fresh.title}（${fresh.id}）\n${String(error || "").slice(0, 1200)}\n${threadReceipt(fresh) || "执行线程：-"}\n\n需要完整过程或细节，直接在主会话里问 Foreman。`,
         fresh.master_thread_id,
       );
     } else if (status === "blocked") {
@@ -1120,7 +1132,7 @@ export class Daemon {
       notifyMaster(
         this.db,
         this.config,
-        `⛔ 等待人工：${fresh.title}（${fresh.id}）\n${String(error || "").slice(0, 1200)}\n\n需要完整过程或细节，直接在主会话里问 Foreman。`,
+        `⛔ 等待人工：${fresh.title}（${fresh.id}）\n${String(error || "").slice(0, 1200)}\n${threadReceipt(fresh) || "执行线程：-"}\n\n需要完整过程或细节，直接在主会话里问 Foreman。`,
         fresh.master_thread_id,
       );
     } else {
@@ -1181,7 +1193,7 @@ export class Daemon {
         notifyMaster(
           this.db,
           this.config,
-          `⛔ 取消未确认：${task.title}（${task.id}）\nT3 thread 可能仍在运行：${task.thread_id}\n请在 T3 里点 Stop 后再重试或取消。`,
+          `⛔ 取消未确认：${task.title}（${task.id}）\nT3 thread 可能仍在运行：${threadReceipt(task) || task.thread_id}\n请在 T3 里点 Stop 后再重试或取消。`,
           task.master_thread_id,
         );
         this.logger.warn(

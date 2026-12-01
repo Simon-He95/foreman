@@ -65,6 +65,18 @@ select thread_id, title,
 from orchestration_v2_projection_threads;
 ```
 
+## Cross-project masters and the side panel
+
+T3 only creates native lineage when the master and task are in the same project.
+If the master is a Scratch/other-project thread, Foreman falls back to a
+top-level worker, the master reply says so, and the T3 side panel has no native
+parent/child relation to show. Open or create the master in the task's project
+before expecting the clickable child/lineage experience.
+
+The control plane now adds the worker `执行线程` and review `验收线程` links to
+start and terminal notifications, so a fallback task is still directly
+inspectable even when T3 has no native lineage.
+
 ## Links
 
 A native child link is returned as a T3 thread reference and may look like:

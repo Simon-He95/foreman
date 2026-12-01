@@ -31,6 +31,9 @@ All notable changes to Foreman are documented here. The format follows
   Workflow/external scheduler error instead of creating a fake long-lived task.
 - Leader timeout falls back to a rule report and is covered by a regression test;
   the ACP wait follows `leaderTimeoutMs` plus a ten-second margin.
+- Start and terminal notifications now include the worker and review thread
+  links, so top-level cross-project fallback tasks remain directly reachable
+  even though T3 cannot show native lineage for them.
 
 ### Verification
 

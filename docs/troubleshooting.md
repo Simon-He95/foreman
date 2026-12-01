@@ -74,6 +74,24 @@ whose title/brief is recurring monitoring with a non-retryable action error;
 Foreman does not create a fake long-lived task. A one-time check can still be
 dispatched when the request explicitly asks for it.
 
+## A worker notification does not open the agent, or the side panel has no lineage
+
+Check the master project first:
+
+```bash
+foreman status --json
+```
+
+T3 only supports native child lineage when the master thread and the task are in
+the same project. A Scratch master (or any other-project master) falls back to a
+top-level T3 worker; the task still runs, but the T3 side panel cannot show a
+parent/child relationship. Create/open a master in the task project.
+
+Foreman 1.8.1 also includes `执行线程` / `验收线程` links in start and terminal
+notifications, so the worker remains directly reachable even for a cross-project
+fallback. If those links are absent, the running process is still the old 1.8.0
+build; install/restart it.
+
 ## No completion notification
 
 ```bash
