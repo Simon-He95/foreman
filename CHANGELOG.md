@@ -25,8 +25,8 @@ All notable changes to Foreman are documented here. The format follows
 - ACP receipts now include actual ids for direct, imported T3 delegated tasks,
   and top-level fallbacks; failed `add_task` actions are surfaced instead of
   being hidden behind prose.
-- Stored master project bindings are revalidated on every `/api/ask`, not only
-  when a new `masterProject` is supplied.
+- No-project/Scratch masters remain valid conversation surfaces; only task
+  project paths are checked against `allowedProjectRoots` before dispatch.
 - Recurring monitoring actions are rejected by the control plane with a T3
   Workflow/external scheduler error instead of creating a fake long-lived task.
 - Leader timeout falls back to a rule report and is covered by a regression test;

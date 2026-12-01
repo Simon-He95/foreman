@@ -198,9 +198,9 @@ foreman master test
 choice, and binds the new thread automatically. In T3, the Foreman provider's
 model picker and effort picker set the leader for that master thread. The
 master's checkout is reported by the ACP provider and stored as
-`master_project:<threadId>`; the leader prompt and state card show it. Use a
-master in the same T3 project as its tasks when native child lineage is
-required.
+`master_project:<threadId>`; the leader prompt and state card show it. A
+No-project/Scratch master is valid and can dispatch to allowed task projects;
+use a master in the same T3 project only when native child lineage is required.
 
 The selection is stored in `meta.master_fc:<t3-thread-id>` and is reused when
 the T3 thread resumes. Tasks created by a master carry that `master_thread_id`

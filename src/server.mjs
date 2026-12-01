@@ -1112,17 +1112,15 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           : null;
         let masterProject = null;
         if (body.masterProject) {
-          masterProject = resolveProjectPath(
-            config,
-            String(body.masterProject).slice(0, 1000),
-          );
-          if (masterThreadId) setMasterProject(db, masterThreadId, masterProject);
+          // The master project is conversation context, not a task checkout.
+          // A No-project/Scratch master is valid; task project paths are
+          // validated separately by resolveTaskProject before dispatch.
+          masterProject = String(body.masterProject).trim().slice(0, 1000);
+          if (masterThreadId && masterProject) {
+            setMasterProject(db, masterThreadId, masterProject);
+          }
         } else if (masterThreadId) {
-          // Existing bindings are still untrusted input on every request. An
-          // old/deleted checkout must not become a dispatch escape hatch merely
-          // because the client omitted masterProject this time.
-          const stored = getMasterProject(db, masterThreadId);
-          if (stored) masterProject = resolveProjectPath(config, stored);
+          masterProject = getMasterProject(db, masterThreadId);
         }
         let leaderOverride =
           body.leader && typeof body.leader === "object"

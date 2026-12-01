@@ -3674,7 +3674,18 @@ test("HTTP API requires a token and enforces project roots", async () => {
     authToken: "test-token-1234567890",
   });
   const db = openDb(config.dbPath);
-  const server = await startServer({ db, config, daemon: null, leader: null, logger: quiet });
+  const stubLeader = {
+    async turn() {
+      return { reply: "ok", actions: [], applied: [], fallback: false };
+    },
+  };
+  const server = await startServer({
+    db,
+    config,
+    daemon: null,
+    leader: stubLeader,
+    logger: quiet,
+  });
   const base = `http://127.0.0.1:${server.port}`;
   const auth = { authorization: `Bearer ${config.authToken}` };
   try {
@@ -3854,7 +3865,7 @@ test("HTTP API requires a token and enforces project roots", async () => {
         masterProject: outside,
       }),
     });
-    assert.equal(masterOutside.status, 403);
+    assert.equal(masterOutside.status, 200);
 
     setMasterProject(db, "mcp:stored-outside", outside);
     const storedOutside = await fetch(`${base}/api/ask`, {
@@ -3865,7 +3876,7 @@ test("HTTP API requires a token and enforces project roots", async () => {
         masterThreadId: "mcp:stored-outside",
       }),
     });
-    assert.equal(storedOutside.status, 403);
+    assert.equal(storedOutside.status, 200);
   } finally {
     server.server.closeAllConnections?.();
     await server.close();
