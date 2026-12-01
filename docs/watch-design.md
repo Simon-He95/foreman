@@ -1,6 +1,6 @@
 # Watch design
 
-Status: implemented in the 1.8.4 tree. This document describes the internal
+Status: implemented in the 1.8.5 tree. This document describes the internal
 design; the user-facing lifecycle is in [watches.md](watches.md).
 
 ## Goal

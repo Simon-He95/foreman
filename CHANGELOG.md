@@ -4,7 +4,7 @@ All notable changes to Foreman are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [1.8.4] - 2026-12-01
+## [1.8.5] - 2026-12-01
 
 ### Added
 
@@ -30,6 +30,12 @@ All notable changes to Foreman are documented here. The format follows
   second worker, and stop/pause/trigger failures persist an inbox item so a
   dropped T3 notification can be recovered after reconnect.
 
+### Verification
+
+- `npm test`: 124 passing; cross-platform suite: 2 passing.
+
+## [1.8.4] - 2026-12-01
+
 ### Fixed
 
 - If an automatic worker route points at a model that T3 does not advertise,
@@ -40,7 +46,7 @@ All notable changes to Foreman are documented here. The format follows
 
 ### Verification
 
-- `npm test`: 124 passing; cross-platform suite: 2 passing.
+- `npm test`: 108 passing; cross-platform suite: 2 passing.
 
 ## [1.8.3] - 2026-12-01
 
