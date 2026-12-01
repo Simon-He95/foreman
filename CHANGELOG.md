@@ -4,6 +4,21 @@ All notable changes to Foreman are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.3] - 2026-12-01
+
+### Fixed
+
+- Combined “fix now + monitor” requests are no longer rejected as pure
+  recurring tasks. Foreman dispatches the immediate fix/check once, strips the
+  polling instructions, appends a one-time task contract, and returns a warning
+  that ongoing monitoring needs a T3 Workflow or external scheduler.
+- Pure recurring-monitor actions are still rejected instead of creating a fake
+  long-lived task.
+
+### Verification
+
+- `npm test`: 107 passing; cross-platform suite: 2 passing.
+
 ## [1.8.2] - 2026-12-01
 
 ### Fixed

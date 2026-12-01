@@ -26,7 +26,7 @@ npm audit --omit=dev
 | Cancellation truthfulness | live-thread cancel is blocked until T3 confirms stop; queued cancel still completes; T3 RPC force-stop is covered by a real smoke |
 | Workspace isolation | clean worktree, artifact/brief-intent worktree, dirty tracked/untracked snapshots, read-only main, no-git/never fail-closed, contract/review inspect the workspace |
 | Review acceptance deduplication | one criterion map, evidence freshness/reuse, skip full suite by default, cross-task boundary, evidence provenance, compact receipts |
-| Main Run contract | requires a meaningful brief; accepts optional acceptance; compact dispatcher prompt/state; prompt budget/lookup clipping; historical task lookup; recurring-monitor rejection; unsupported tier-effort fallback; minimal model target |
+| Main Run contract | requires a meaningful brief; accepts optional acceptance; compact dispatcher prompt/state; prompt budget/lookup clipping; historical task lookup; pure recurring-monitor rejection; combined fix/monitor reduced to one one-time task; unsupported tier-effort fallback; minimal model target |
 | Verified delivery | risk-scoped automatic T3 review, external-only skip, simple-task skip with reason, explicit mock review, pass/fail verdicts, worktree context, task-project root guard; No-project/Scratch master accepted, ACP delegated task-id receipts, worker/review notification links |
 | HTTP API | auth, Host/Origin checks, body limits, project roots, task actions, dashboard add fallback, `/api/state`, `/api/setup` |
 | Idempotency | DB-level duplicate, HTTP first/duplicate response, CLI `add --idempotency-key`, dashboard-generated key |

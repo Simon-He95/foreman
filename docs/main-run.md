@@ -86,9 +86,10 @@ separate high-risk master if a deployment needs that separation.
 The ACP surface does not trust a prose claim of dispatch. When a turn creates
 tasks it appends the actual task ids; failed `add_task` actions are shown as
 `派发失败`; if the reply says “已派” but no task was confirmed, it appends a
-warning. A recurring-monitoring action is rejected by the control plane (or
-warned on the ACP surface) because polling belongs to T3 Workflows or an external
-scheduler, not `add_task`.
+warning. A pure recurring-monitoring action is rejected by the control plane
+(or warned on the ACP surface); a combined fix-plus-monitor request is reduced
+to one one-time fix task with a warning, because polling belongs to T3
+Workflows or an external scheduler, not `add_task`.
 
 ## Prompt budget
 

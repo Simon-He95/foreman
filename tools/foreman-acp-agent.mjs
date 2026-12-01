@@ -753,6 +753,12 @@ async function handle(message) {
       let answer = result.reply;
       const applied = Array.isArray(result.applied) ? result.applied : [];
       const confirmedTaskIds = taskReceiptIds(applied, delegated);
+      const actionWarnings = applied
+        .filter(
+          (entry) =>
+            entry?.type === "add_task" && entry?.ok === true && entry?.warning,
+        )
+        .map((entry) => String(entry.warning));
       const failedActions = applied.filter(
         (entry) => entry?.type === "add_task" && entry?.ok === false,
       );
@@ -777,6 +783,9 @@ async function handle(message) {
       }
       if (confirmedTaskIds.length) {
         answer += `\n\n已创建任务：${confirmedTaskIds.join("、")}`;
+      }
+      if (actionWarnings.length) {
+        answer += `\n\n注意：${[...new Set(actionWarnings)].join("；")}`;
       }
       if (failedActions.length) {
         answer += `\n\n派发失败：${failedActions

@@ -2273,6 +2273,20 @@ test("leader rejects recurring monitor actions instead of creating a task", asyn
       },
     ]);
     assert.equal(normal[0].ok, true);
+
+    const combined = await leader.applyActions([
+      {
+        type: "add_task",
+        title: "处理 PR #719 request changes",
+        brief:
+          "在原分支修复 findings 并 push，不 force push。之后每 10 分钟检查一次评论，出现 APPROVED 且 checks 通过就合并；上限 24 小时。",
+      },
+    ]);
+    assert.equal(combined[0].ok, true);
+    assert.match(combined[0].warning, /one-time task/);
+    const oneTime = getTask(db, combined[0].taskId);
+    assert.match(oneTime.brief, /本次只执行一次/);
+    assert.doesNotMatch(oneTime.brief, /每 10 分钟/);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });

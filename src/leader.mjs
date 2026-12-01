@@ -157,6 +157,32 @@ function isRecurringTask(task) {
   return RECURRING_TASK_PATTERN.test(`${task.title || ""} ${task.brief || ""}`);
 }
 
+const IMMEDIATE_TASK_PATTERN =
+  /(fix|repair|push|commit|update|edit|implement|review|merge|comment|处理|修复|修改|实现|更新|提交|推送|审查|合并|评论|检查)/i;
+const ONE_TIME_TASK_NOTE =
+  "本次只执行一次：完成当前修复/检查并立即结束；不要等待评论、轮询、安排下一次运行或自行持续监控。周期监控由 T3 Workflow 或外部 scheduler 负责。";
+
+function stripRecurringClauses(text) {
+  return String(text || "")
+    .replace(
+      /(?:[^。；;\n]*?(?:每\s*\d+\s*分钟|每隔|定时|长期\s*(?:监控|监看|观察|轮询|检查|盯|跟踪)|持续\s*(?:监控|监看|观察|轮询|检查|盯|跟踪)|轮询|循环)[^。；;\n]*[。；;]?)/gi,
+      " ",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function oneTimeTaskContract(contract) {
+  const title = stripRecurringClauses(contract.title);
+  const brief = stripRecurringClauses(contract.brief);
+  if (!IMMEDIATE_TASK_PATTERN.test(`${title} ${brief}`)) return null;
+  return {
+    ...contract,
+    title: title || contract.title,
+    brief: `${brief}\n\n${ONE_TIME_TASK_NOTE}`.trim(),
+  };
+}
+
 export function smallTalkReply(message) {
   const text = String(message || "").trim();
   if (!text) return null;
@@ -856,14 +882,21 @@ export class Leader {
             });
             continue;
           }
+          let taskWarning = null;
           if (isRecurringTask(contract)) {
-            applied.push({
-              type: "add_task",
-              ok: false,
-              error:
-                "recurring monitoring is not a Foreman task; use a T3 Workflow or an external scheduler",
-            });
-            continue;
+            const oneTime = oneTimeTaskContract(contract);
+            if (!oneTime) {
+              applied.push({
+                type: "add_task",
+                ok: false,
+                error:
+                  "recurring monitoring is not a Foreman task; use a T3 Workflow or an external scheduler",
+              });
+              continue;
+            }
+            contract = oneTime;
+            taskWarning =
+              "recurring monitoring was reduced to one one-time task; use a T3 Workflow or external scheduler for ongoing checks";
           }
           let resolved;
           try {
@@ -1012,6 +1045,7 @@ export class Leader {
               ok: true,
               pending: true,
               task: taskInput,
+              warning: taskWarning,
             });
             continue;
           }
@@ -1019,7 +1053,12 @@ export class Leader {
           appendEvent(this.db, task.id, "leader_added", {
             trigger: "leader",
           });
-          applied.push({ type: "add_task", ok: true, taskId: task.id });
+          applied.push({
+            type: "add_task",
+            ok: true,
+            taskId: task.id,
+            warning: taskWarning,
+          });
         } else if (action.type === "reprioritize") {
           const task = getTask(this.db, action.taskId);
           if (!task) throw new Error(`task not found: ${action.taskId}`);

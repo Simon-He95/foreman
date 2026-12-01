@@ -33,15 +33,15 @@ The normal release is one command:
 npm run release
 ```
 
-The prepared 1.8.2 source already has `package.json` / `package-lock.json` at
-`1.8.2` and a `[1.8.2]` CHANGELOG section, so do **not** run the bumping release
+The prepared 1.8.3 source already has `package.json` / `package-lock.json` at
+`1.8.3` and a `[1.8.3]` CHANGELOG section, so do **not** run the bumping release
 script against it. From a clean `main`, verify, publish, tag, and push:
 
 ```bash
 npm run verify-release
 npm publish --registry https://registry.npmjs.org/ --access public
-git tag -a v1.8.2 -m "foreman-ops 1.8.2"
-git push origin v1.8.2
+git tag -a v1.8.3 -m "foreman-ops 1.8.3"
+git push origin v1.8.3
 ```
 
 For the next release from an older source version, use the normal one-command
@@ -51,7 +51,7 @@ and creates the release commit/tag:
 
 ```bash
 npm run release
-# or: npm run release -- --release 1.8.3
+# or: npm run release -- --release 1.8.4
 ```
 
 By default the script uses npm's **web/security-key 2FA** flow. npm opens its

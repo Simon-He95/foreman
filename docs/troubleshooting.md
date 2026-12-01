@@ -69,10 +69,11 @@ New ACP replies include confirmed task ids and show `派发失败` or
 checked against `allowedProjectRoots` before dispatch.
 
 If the request is periodic (“every 5 minutes”, “long-term monitor”, “poll”),
-use T3 Workflows or an external scheduler. The leader rejects an `add_task`
-whose title/brief is recurring monitoring with a non-retryable action error;
-Foreman does not create a fake long-lived task. A one-time check can still be
-dispatched when the request explicitly asks for it.
+use T3 Workflows or an external scheduler. A pure recurring-monitor action is
+rejected with a non-retryable action error. If the same request also contains an
+immediate fix/check, Foreman strips the polling instructions and dispatches one
+one-time task with an explicit warning; it does not create a fake long-lived
+task or silently promise another run.
 
 ## A worker notification does not open the agent, or the side panel has no lineage
 
