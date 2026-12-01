@@ -33,17 +33,26 @@ The normal release is one command:
 npm run release
 ```
 
-For the prepared 1.8.0 workspace/isolation + review-dedup release, use the
-explicit one-command path from a clean `main`:
+The prepared 1.8.0 source already has `package.json` / `package-lock.json` at
+`1.8.0` and a `[1.8.0]` CHANGELOG section, so do **not** run the bumping release
+script against it. From a clean `main`, verify, publish, tag, and push:
 
 ```bash
-npm run release -- --release 1.8.0
+npm run verify-release
+npm publish --registry https://registry.npmjs.org/ --access public
+git tag -a v1.8.0 -m "foreman-ops 1.8.0"
+git push origin v1.8.0
 ```
 
-`bumpp` asks whether this is patch / minor / major / custom. The script then
-checks a clean `main`, runs tests, bumps `package.json` / `package-lock.json`,
-verifies the `[1.8.0]` CHANGELOG section, publishes to npm, verifies the
-registry, then commits, tags, and pushes.
+For the next release from an older source version, use the normal one-command
+path; `bumpp` asks whether it is patch / minor / major / custom, then the script
+bumps the package versions, verifies the matching CHANGELOG section, publishes,
+and creates the release commit/tag:
+
+```bash
+npm run release
+# or: npm run release -- --release 1.8.1
+```
 
 By default the script uses npm's **web/security-key 2FA** flow. npm opens its
 browser authorization URL; the script does not prompt for an OTP. This requires
