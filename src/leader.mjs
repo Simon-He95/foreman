@@ -165,7 +165,7 @@ const ONE_TIME_TASK_NOTE =
 function stripRecurringClauses(text) {
   return String(text || "")
     .replace(
-      /(?:[^。；;\n]*?(?:每\s*\d+\s*分钟|每隔|定时|长期\s*(?:监控|监看|观察|轮询|检查|盯|跟踪)|持续\s*(?:监控|监看|观察|轮询|检查|盯|跟踪)|轮询|循环)[^。；;\n]*[。；;]?)/gi,
+      /[，,;；]?\s*(?:并|之后|然后|再)?\s*(?:每\s*\d+\s*分钟|每隔|定时|长期\s*(?:监控|监看|观察|轮询|检查|盯|跟踪)|持续\s*(?:监控|监看|观察|轮询|检查|盯|跟踪)|轮询|循环)[^。；;\n]*[。；;]?/gi,
       " ",
     )
     .replace(/\s+/g, " ")
@@ -176,10 +176,12 @@ function oneTimeTaskContract(contract) {
   const title = stripRecurringClauses(contract.title);
   const brief = stripRecurringClauses(contract.brief);
   if (!IMMEDIATE_TASK_PATTERN.test(`${title} ${brief}`)) return null;
+  const acceptance = stripRecurringClauses(contract.acceptance);
   return {
     ...contract,
     title: title || contract.title,
     brief: `${brief}\n\n${ONE_TIME_TASK_NOTE}`.trim(),
+    acceptance: acceptance || null,
   };
 }
 

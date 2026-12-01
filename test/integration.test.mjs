@@ -2277,7 +2277,7 @@ test("leader rejects recurring monitor actions instead of creating a task", asyn
     const combined = await leader.applyActions([
       {
         type: "add_task",
-        title: "处理 PR #719 request changes",
+        title: "处理 PR #719 request changes，并每 10 分钟盯评论",
         brief:
           "在原分支修复 findings 并 push，不 force push。之后每 10 分钟检查一次评论，出现 APPROVED 且 checks 通过就合并；上限 24 小时。",
       },
@@ -2287,6 +2287,21 @@ test("leader rejects recurring monitor actions instead of creating a task", asyn
     const oneTime = getTask(db, combined[0].taskId);
     assert.match(oneTime.brief, /本次只执行一次/);
     assert.doesNotMatch(oneTime.brief, /每 10 分钟/);
+    assert.match(oneTime.title, /处理 PR #719 request changes/);
+    assert.doesNotMatch(oneTime.title, /每 10 分钟/);
+
+    const noProject = await leader.applyActions(
+      [
+        {
+          type: "add_task",
+          title: "no-project master default",
+          brief: "use the configured task project",
+        },
+      ],
+      { masterThreadId: "mcp:scratch-master" },
+    );
+    assert.equal(noProject[0].ok, true);
+    assert.equal(getTask(db, noProject[0].taskId).project_path, dir);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
