@@ -55,8 +55,71 @@ The review prompt is generated from:
 - the original task title, brief, and `--accept` criteria;
 - the worker result;
 - the worker worktree path and branch, when T3 reports them;
-- instructions to inspect the diff, run relevant tests, and report unrelated
-  scope changes.
+- deterministic completion-contract evidence already checked by Foreman;
+- instructions to read the applicable `AGENTS.md`/`CLAUDE.md`/`CONTRIBUTING`
+  policy, deduplicate overlapping gates, reuse fresh evidence, run only missing
+  checks, and report unrelated scope changes.
+
+## Acceptance precedence and deduplication
+
+Review must not become a second full QA pass. The reviewer builds one criterion
+map from four different layers:
+
+| Layer | Role | Can it expand acceptance? |
+| --- | --- | --- |
+| Explicit task acceptance (`--accept`) | The delivery contract | No — this is the scope |
+| `AGENTS.md` / `CLAUDE.md` / `CONTRIBUTING` / test docs | Project policy and required checks | No — it can add a policy finding, not a new product requirement |
+| Tests, build, lint, contracts | Evidence that a criterion is satisfied | No — a green suite only proves what it covers |
+| Independent review | Judgment and gap-filling | No — it verifies, it does not invent scope |
+
+The decision rule is: **one distinct outcome, one criterion, one strongest
+piece of evidence.** If the user's acceptance, an `AGENTS.md` rule, and a test
+gate all describe "login still works", they are one criterion with one test
+result, not three checks. Reuse evidence when it is specific, fresh, and applies
+to the current worktree/tree. Run only the smallest missing check needed to close
+a gap. Do not rerun the entire suite by default.
+
+### Acceptance cases
+
+| Case | Situation | Reviewer action | Expected result |
+| --- | --- | --- | --- |
+| Explicit + policy overlap | User says "login test passes"; `AGENTS.md` also requires that test | Map both to one criterion; reuse one fresh result | Pass, with one deduplicated criterion |
+| User acceptance is narrower | User asks for a focused behavior; the repo has a broad test suite | Judge the focused behavior; use the suite only as supporting evidence unless policy requires it | Pass without running every suite |
+| Worker evidence is fresh | Worker names the targeted command, result, and worktree; tree is unchanged | Inspect the diff and reuse the specific evidence; do not rerun the same command | Pass, `checks.reused` records it |
+| Worker says "tests pass" with no command/result | A claim without reproducible evidence | Not reusable; run the smallest relevant check, or return `needs_human` if it cannot run here | Pass only with real evidence |
+| Test gate does not prove the outcome | Unit tests are green but acceptance is visual/subjective | Do not invent a test gate; use screenshot/DOM evidence when available, otherwise ask for a human | `needs_human`, not a weaker pass |
+| Full suite is required by policy | `AGENTS.md` explicitly requires the full suite | Run/accept it once for this tree; do not add unrelated checks | Pass if the suite and acceptance both hold |
+| High-risk change | Auth, migration, destructive data, payments, release | Independently rerun the targeted safety check; do not reuse worker-only claims | Pass only with independent evidence |
+| Another task already passed | A parallel task in the same project passed the full suite | It is not evidence for this task; use the current tree and scope. Do not fetch or infer another task's verdict. A project-wide baseline belongs in CI or policy and must match the exact revision to count | Reject cross-task reuse |
+| Required check unavailable | CI or a local dependency cannot be run | Mark the criterion `unknown`; do not guess | `needs_human` |
+| Acceptance is absent | The brief is the only specification | Infer the minimum behavior; do not add nice-to-haves | Smallest defensible review |
+| Acceptance conflicts with policy/safety | User asks for something forbidden by `AGENTS.md` or security policy | Preserve the user's deliverable intent in the summary, report the policy conflict, and ask for a decision | `needs_human` |
+
+### Cross-task boundary
+
+Review threads deliberately have **no cross-task conversation**. A reviewer
+must not assume that another task, another review, or the worker's prior thread
+already checked this delivery. The current task's brief, acceptance, worktree,
+contract, and result are the review packet.
+
+This is a safety boundary, not a missing feature:
+
+- exact duplicate submissions are deduplicated at intake with idempotency keys;
+- semantically overlapping tasks are not auto-merged, because two tasks touching
+  the same files can still have different acceptance criteria;
+- project-wide baseline checks belong in CI or `AGENTS.md` policy, not in an
+  implicit claim that "someone else already ran this";
+- inside one task, the reviewer may reuse the worker's fresh check evidence for
+  the same attempt; it does not receive another review's verdict as proof.
+
+A future project-level evidence cache can be added when it is keyed by the full
+tree hash, command, environment, and affected paths. It should never be keyed by
+task title or a model's memory.
+
+The reviewer's JSON includes `criteria[].source`, `criteria[].reused`, and a
+`checks` object (`reused`, `run`, `skipped`) so the ledger shows why a check was
+not repeated. The review task's `review_result` event stores the same map; the
+parent notification remains a short verdict and summary.
 
 The reviewer must not modify files or the ledger. It returns one JSON object:
 
@@ -65,8 +128,19 @@ The reviewer must not modify files or the ledger. It returns one JSON object:
   "verdict": "pass",
   "summary": "The requested behavior is implemented and covered by tests.",
   "criteria": [
-    { "criterion": "flaky test is covered", "status": "pass", "evidence": "npm test" }
+    {
+      "criterion": "flaky test is covered",
+      "status": "pass",
+      "evidence": "targeted login test, 4 passing",
+      "source": "worker",
+      "reused": true
+    }
   ],
+  "checks": {
+    "reused": ["worker's targeted login test on the unchanged worktree"],
+    "run": ["diff and scope review"],
+    "skipped": ["full npm test: not required by acceptance or AGENTS.md"]
+  },
   "findings": []
 }
 ```
@@ -172,7 +246,8 @@ via the task API by id.
 - human override/false-pass rate on reviewed tasks;
 - review cost and added latency per completed task;
 - retry rate after failed review;
-- percentage of `needs_human` outcomes by task category.
+- percentage of `needs_human` outcomes by task category;
+- percentage of checks reused versus newly run, and skipped-check reasons.
 
 If review raises human override rates or becomes a rubber stamp, reduce the
 review scope or improve acceptance criteria; do not just add another reviewer.

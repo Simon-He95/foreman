@@ -10,7 +10,7 @@
 [![npm](https://img.shields.io/npm/v/foreman-ops.svg)](https://www.npmjs.com/package/foreman-ops)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.13-339933.svg)](package.json)
-[![Status: 1.7](https://img.shields.io/badge/status-1.7-2f6b4f.svg)](#status)
+[![Status: 1.8](https://img.shields.io/badge/status-1.8-2f6b4f.svg)](#status)
 
 You talk to one Foreman session. It dispatches work to as many worker threads
 as the task needs, watches the whole history, receives every completion, and
@@ -27,6 +27,10 @@ Foreman is the missing operations layer between you and a coding-agent UI:
 - **One session** — a long-lived master thread is the only interface. It takes
   new requests, keeps the queue moving, and summarizes the whole fleet in one
   conversation.
+- **A cheaper main Run is viable** — the master is a dispatcher and task
+  compiler, not a worker. Workspace, routing, contracts, and review are
+  deterministic control-plane work; use a strong worker where depth is needed.
+  See [the Main Run contract](docs/main-run.md).
 - **All details are queryable from the master** — completed work, failures,
   artifacts, and event trails live in the ledger. The master looks up details on
   demand; users do not need to open each task thread.
@@ -40,17 +44,28 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   T3 threads are reconciled and marked `lost` rather than silently restarted;
   terminal history is kept unless explicitly pruned.
 - **Push completions** — terminal states land in an inbox and wake the leader;
-  you do not have to keep asking "are we there yet?".
+  you get one start message and one final receipt, not a thread to babysit.
 - **Update awareness** — checks npm every six hours and surfaces a safe,
   task-aware update path; no silent hot replacement of running work.
 - **One answer** — counts and status come from `buildStateCard()`, shared by
   the leader, dashboard, API, and notifications.
 - **Proof of work** — optional completion contracts: a token, a non-empty
   artifact, an artifact marker, or a git diff.
+- **Workspace isolation** — code tasks use isolated worktrees; uncommitted
+  changes are snapshotted without touching your checkout; read-only tasks stay
+  visible in the main checkout. See [workspace isolation](docs/workspaces.md).
 - **Verified delivery** — real T3 tasks get an independent acceptance review by
   default. A pass becomes `done`; a fail or subjective outcome becomes one
   `blocked` task with a summary and findings, not another thread for you to read.
   See [the review gate](docs/review-gate.md).
+- **A delivery receipt, not a thread archaeology exercise** — the master receives
+  a compact result, acceptance verdict, workspace, and review evidence; full
+  review detail stays queryable in the ledger. The complete path from request to
+  notification is in [the delivery flow](docs/delivery-flow.md).
+- **Review without duplicate QA** — the reviewer maps user acceptance, project
+  policy (`AGENTS.md`), and test gates into one criterion map. Fresh focused
+  evidence is reused, and the full suite is not re-run by default. See
+  [acceptance deduplication](docs/review-gate.md#acceptance-precedence-and-deduplication).
 - **Optional T3 lineage** — child threads can show up in T3's Lineage view for
   debugging, but the one-session experience does not depend on navigating them.
 
@@ -397,7 +412,9 @@ Real T3 tasks get an independent acceptance review by default. The reviewer
 gets the brief, `--accept` criteria, worker result, and worker worktree, then
 returns `pass`, `fail`, or `needs_human`. A pass completes the parent; the other
 two leave one blocked task with a concise finding summary. Review children are
-hidden from the user task list and remain in the ledger for audit.
+hidden from the user task list and remain in the ledger for audit. Review maps
+user acceptance, project policy, and test gates into one criterion map; fresh
+targeted evidence is reused and the full suite is not rerun by default.
 
 ```bash
 foreman add "Fix the flaky login test" \
@@ -459,6 +476,8 @@ a task starts. Restart T3 after adding a provider/model so its cache refreshes.
 - [Docs index](docs/README.md)
 - [Quickstart](docs/quickstart.md)
 - [Concepts](docs/concepts.md)
+- [Main Run](docs/main-run.md)
+- [Delivery flow](docs/delivery-flow.md)
 - [Verified delivery gate](docs/review-gate.md)
 - [Workspace isolation](docs/workspaces.md)
 - [Configuration](docs/configuration.md)
@@ -487,7 +506,7 @@ See [SECURITY.md](SECURITY.md) and [docs/security.md](docs/security.md).
 
 ## Status
 
-Foreman is **1.7.x**. The ledger, leases, retries, completion contracts, mock
+Foreman is **1.8.x**. The ledger, leases, retries, completion contracts, mock
 adapter, T3 adapter, dashboard, worker mode, native lineage path, schema
 migrations, Linux/macOS CI, and a Windows smoke job are implemented and covered
 by the test suite (`npm test`). The real T3 + DimAgent path was exercised

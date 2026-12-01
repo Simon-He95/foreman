@@ -45,6 +45,7 @@ foreman init
 | `leaderTickMs` | `FOREMAN_LEADER_TICK_MS` | automatic wake interval |
 | `reviewMode` | `FOREMAN_REVIEW_MODE` | `off`, `auto` (default; T3 tasks), or `always` |
 | `reviewProvider` / `reviewModel` / `reviewEffort` | `FOREMAN_REVIEW_PROVIDER` / `FOREMAN_REVIEW_MODEL` / `FOREMAN_REVIEW_EFFORT` | optional independent reviewer target; defaults to the worker target |
+| `notifyDetail` | `FOREMAN_NOTIFY_DETAIL` | `compact` (default) keeps the master receipt bounded; `full` includes the long result/summary. Full review JSON stays in the ledger in both cases |
 
 ## T3
 
@@ -54,8 +55,11 @@ foreman init
 | `t3Project` | `FOREMAN_T3_PROJECT` | project to create worker threads in |
 | `t3Provider` | `FOREMAN_T3_PROVIDER` | worker provider id, e.g. `dim`, `dima`, `codex`, `claudeAgent` |
 | `t3Model` | `FOREMAN_T3_MODEL` | default worker model |
-| `t3Worktree` | `FOREMAN_T3_WORKTREE` | create a worktree per thread |
+| `workspaceMode` | `FOREMAN_WORKSPACE_MODE` | `auto` (default), `always`, or `never`; controls main/worktree selection |
+| `workspaceBase` | `FOREMAN_WORKSPACE_BASE` | base ref for a clean worktree; defaults to `HEAD` (or legacy `t3WorktreeBase`) |
+| `t3Worktree` | `FOREMAN_T3_WORKTREE` | legacy alias: `true` → always, `false` → auto |
 | `t3WorktreeBase` | `FOREMAN_T3_WORKTREE_BASE` | worktree base ref |
+| `t3Url` | `FOREMAN_T3_URL` | T3 server URL used for programmatic Stop; defaults to the desktop runtime |
 | `t3ReasoningOption` | `FOREMAN_T3_REASONING_OPTION` | fallback reasoning option id only when the T3 catalog has no descriptor; the model's `role: reasoning` descriptor id and allowed values win when available |
 | `modelFast` | `FOREMAN_MODEL_FAST` | light/standard model |
 | `modelStrong` | `FOREMAN_MODEL_STRONG` | deep/research model (legacy bare form) |

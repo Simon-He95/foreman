@@ -42,6 +42,7 @@ text; this page is the reference.
 --effort auto|none|high|max
 --review | --no-review
 --accept text
+--workspace auto|always|never
 --max-attempts N
 --done-token DONE
 --artifact path

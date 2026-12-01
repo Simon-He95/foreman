@@ -59,6 +59,14 @@ export function contractLabel(task) {
   return parts.join(" + ");
 }
 
+export function workspaceLabel(task) {
+  if (!task.workspace_kind) return "";
+  const dirty = Number(task.workspace_dirty || 0) === 1 ? " · dirty" : "";
+  return task.workspace_kind === "worktree"
+    ? `工作区=worktree${dirty}`
+    : `工作区=main${dirty}`;
+}
+
 function policyLabel(task) {
   const provider = task.provider ? String(task.provider) : null;
   const model = task.model ? String(task.model) : null;
@@ -97,7 +105,9 @@ function taskLine(task, config, extra = "") {
   const reviewPart = review
     ? ` | 验收=${review}${task.review_task_id ? `(${task.review_task_id})` : ""}`
     : "";
-  return `- [${task.id}] ${oneLine(task.title, 80)} | ${elapsed} | ${attempt} | ${thread} | ${heartbeat} | @${project}${policyPart}${contractPart}${reviewPart}${extra}`;
+  const workspace = workspaceLabel(task);
+  const workspacePart = workspace ? ` | ${workspace}` : "";
+  return `- [${task.id}] ${oneLine(task.title, 80)} | ${elapsed} | ${attempt} | ${thread} | ${heartbeat} | @${project}${policyPart}${contractPart}${reviewPart}${workspacePart}${extra}`;
 }
 
 export function buildStateCard(
@@ -227,7 +237,7 @@ export function buildStateCard(
   for (const task of done.slice(0, maxItems)) {
     const review = reviewStatusText(task);
     lines.push(
-      `- [${task.id}] ${oneLine(task.title, 80)} | 用时 ${formatDuration((task.finished_at || Date.now()) - (task.started_at || task.created_at))} | 结果: ${oneLine(task.result, 500)}${review ? ` | 验收=${review}` : ""}${task.review_summary ? ` | ${oneLine(task.review_summary, 200)}` : ""}`,
+      `- [${task.id}] ${oneLine(task.title, 80)} | 用时 ${formatDuration((task.finished_at || Date.now()) - (task.started_at || task.created_at))} | 结果: ${oneLine(task.result, 280)}${review ? ` | 验收=${review}` : ""}${task.review_summary ? ` | ${oneLine(task.review_summary, 160)}` : ""}${workspaceLabel(task) ? ` | ${workspaceLabel(task)}` : ""}`,
     );
   }
 

@@ -17,22 +17,25 @@ npm pack --dry-run
 npm audit --omit=dev
 ```
 
-`npm test` currently covers 80 tests, including:
+`npm test` currently covers 99 tests, including:
 
 | Area | Representative coverage |
 | --- | --- |
-| Ledger and schema | additive migrations, migration backup, newer-schema refusal, idempotency unique index |
+| Ledger and schema | additive migrations, v7→v8 workspace migration, migration backup, newer-schema refusal, idempotency unique index |
 | Task lifecycle | enqueue, claim, lease/heartbeat, retry, cancel, resume, completion contracts, lost-thread reconciliation |
-| Cancellation truthfulness | live-thread cancel is blocked until T3 confirms stop; queued cancel still completes |
+| Cancellation truthfulness | live-thread cancel is blocked until T3 confirms stop; queued cancel still completes; T3 RPC force-stop is covered by a real smoke |
+| Workspace isolation | clean worktree, artifact/brief-intent worktree, dirty tracked/untracked snapshots, read-only main, no-git/never fail-closed, contract/review inspect the workspace |
+| Review acceptance deduplication | one criterion map, evidence freshness/reuse, skip full suite by default, cross-task boundary, evidence provenance, compact receipts |
+| Main Run contract | requires a meaningful brief; accepts optional acceptance; dispatcher prompt budget; unsupported tier-effort fallback; minimal model target |
 | Verified delivery | automatic T3 review, explicit mock review, pass/fail verdicts, worktree context |
-| HTTP API | auth, Host/Origin checks, body limits, project roots, task actions, `/api/state`, `/api/setup` |
+| HTTP API | auth, Host/Origin checks, body limits, project roots, task actions, dashboard add fallback, `/api/state`, `/api/setup` |
 | Idempotency | DB-level duplicate, HTTP first/duplicate response, CLI `add --idempotency-key`, dashboard-generated key |
 | Observability | `/api/health` readiness, `/api/metrics` counters/latencies, `doctor --json` shape and optional checks |
 | Master behavior | cross-master concurrent turns, stale-FC handling under `leaderMode: rule`, no-catalog rejection, T3 session reuse |
 | Notifications | synchronous delivery success/failure and fire-and-forget routing |
 | Workers | same-host claim/complete, restart reattach, worker project filters, contract evidence |
 | Safety | config rejection, artifact path escape, stale attempt fencing, migration backup, unconfigured `status` refusal, dim leader argv compatibility |
-| Config discovery | global config default from any cwd, local config precedence, config-relative data/project paths |
+| Config discovery | global config default from any cwd, local config precedence, config-relative data/project paths, fresh local init smoke |
 
 On a machine with DimAgent authenticated, the real leader smoke is required
 before release:
@@ -51,6 +54,26 @@ need T3 or credentials.
 covers config loading, SQLite, idempotency, server startup, health, metrics, and
 setup on any Node platform and is what the Windows smoke job runs.
 
+## Fresh install and upgrade smoke
+
+A fresh local mock install was exercised from an empty directory:
+
+```bash
+foreman init --local --yes --adapter mock --project . --data-dir ./.foreman
+foreman status
+```
+
+The generated config contains `workspaceMode: "auto"`, `workspaceBase: "HEAD"`,
+and `notifyDetail: "compact"`, and `status` starts without requiring T3.
+A fresh T3-style init with a cheap Dim model was also exercised; its
+`modelTiers` light/standard/deep/coding efforts were normalized to the model's
+advertised `auto` rather than writing unsupported `none`/`max` values.
+
+For upgrades, the test suite creates a v7-shaped ledger, re-opens it with the v8
+schema, and verifies the workspace columns are added without losing tasks.
+Legacy `t3Worktree: false` configs map to `workspaceMode: "auto"`; no config
+rewrite is required.
+
 ## CI matrix
 
 | Runner | Node | Command |
@@ -60,7 +83,7 @@ setup on any Node platform and is what the Windows smoke job runs.
 | macOS | 24 | `npm test`, release check, pack |
 | Windows | 22.13.0 | `test:cross-platform`, release check, pack |
 
-Observed on PR #3: Ubuntu 22.13/24, macOS, Windows, and GitGuardian checks all
+Observed in the release candidate: Ubuntu 22.13/24, macOS, Windows, and GitGuardian checks all
 passed. Windows coverage is intentionally a backend/CLI smoke, not a claim that
 the POSIX-shell worker fixtures are portable; a full Windows worker matrix
 requires replacing those fixtures and is not claimed by this release.
@@ -144,6 +167,62 @@ A real T3 read-only task was run through the review gate on 2026-11-30:
 This validates the separate review thread, worktree context, JSON verdict, and
 parent completion path against a real T3 server.
 
+### Main Run dispatch dogfood
+
+A real `POST /api/ask` turn used DimAgent `deepseek-v4.1-flash` as the cheap
+dispatcher on 2026-12-01:
+
+- task `tsk_mx3ymk6s_6b9c61`, review `tsk_mx3ymuqp_b61c06`;
+- one `add_task` with a brief and acceptance;
+- worker/reviewer in a dirty-snapshot worktree;
+- parent `done`, review `pass`, main checkout untouched.
+
+The first cheap-model attempt exposed an unsupported tier-default `effort` and
+a writing task mislabeled `light`; both now have deterministic fixes and tests.
+This dogfood is evidence for the workflow, not a claim that every small model is
+safe for every request. See [main-run.md](main-run.md) and
+[delivery-flow.md](delivery-flow.md#recorded-main-run-dogfood).
+
+### Workspace isolation, contract, and review
+
+A real T3 task was run through the workspace/review path on 2026-12-01 with a
+dirty git repository:
+
+- tracked file modified (`dirty\n`) and an untracked file added before intake;
+- Foreman created a snapshot commit and a T3 worktree without touching the main
+  checkout;
+- the worker created `artifact.txt` inside that worktree; the completion
+  contract read it from the worktree, not the main tree;
+- the independent review (`tsk_mx3hkf4n_389d5c`) passed and verified
+  `tracked.txt` and `untracked.txt` were byte-identical to the main copies;
+- the parent (`tsk_mx3hk60n_47aa99`) became `done`, `workspace_path` pointed at
+  the T3 worktree, and the main checkout still had its original dirty/untracked
+  files and no `artifact.txt`;
+- the reviewer reused the deterministic contract check, deliberately skipped
+  the full test suite because neither acceptance nor project policy required it,
+  and recorded both in `checks.reused` / `checks.skipped`;
+- the actual start and final master messages were delivered to a real T3 thread
+  and read back, including workspace and review evidence. The complete
+  walkthrough is in [delivery-flow.md](delivery-flow.md#recorded-dogfood).
+
+A direct T3 snapshot smoke also started a thread with
+`--worktree refs/foreman/workspaces/<task>`; the worker read both the dirty
+tracked file and the untracked file from the snapshot.
+
+### Programmatic T3 stop
+
+A live T3 thread was stopped through the T3 native
+`orchestration.forceStopThread` RPC on 2026-11-30:
+
+- Foreman issued a short-lived `orchestration:operate` session;
+- opened the authenticated `/ws` RPC with protocol 2;
+- received `outcome: "released"`;
+- T3 reported the thread as `interrupted` and `activeRunId: null`.
+
+The Foreman adapter returns `stopped: true, method: "t3-rpc"` only after that
+acknowledgement; failed RPCs leave the task blocked rather than falsely
+cancelled.
+
 ## Mock and release smoke
 
 ```bash
@@ -163,8 +242,20 @@ same check after bumping the version, before publishing.
 
 - Full Windows worker/process/launchd behavior.
 - Real remote-worker transport over a network with TLS.
+- A project-level evidence cache across different tasks. Review currently
+  reuses evidence within the task's own attempt; exact duplicate submissions
+  are deduplicated by idempotency key, not by semantic task similarity.
+- Snapshot size limits, submodule reproduction, and automatic cleanup of old
+  snapshot refs.
+- A live Foreman ACP master conversation in this dogfood run; the notification
+  transport was a real T3 thread. The Foreman ACP `/api/ask` path is covered by
+  the automated integration suite and the separate master smoke.
 - Every provider authentication path (Codex, Claude, dima, and third-party ACP).
 - T3 desktop UI behavior beyond the CLI/HTTP surface exercised above.
 
 These are explicit limits, not implied passes. Keep the PR description and
 release notes in sync when this table changes.
+
+## Related
+
+- [Delivery flow](delivery-flow.md)

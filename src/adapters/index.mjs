@@ -11,6 +11,8 @@ export function createAdapter(name, config) {
   if (name === "t3") {
     return new T3Adapter({
       t3Bin: config.t3Bin,
+      t3Home: config.t3Home,
+      t3Url: config.t3Url,
       projectPath: config.t3Project,
       worktree: config.t3Worktree,
       worktreeBase: config.t3WorktreeBase,

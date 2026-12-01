@@ -35,19 +35,68 @@ function oneLine(value, max = 500) {
 export function buildReviewBrief(task) {
   const acceptance =
     String(task.acceptance || "").trim().slice(0, 4000) ||
-    "Not separately specified; infer the expected behavior from the original brief.";
+    "Not separately specified; infer only the minimum expected behavior from the original brief.";
   const worktree = task.worktree_path
     ? `Worker worktree: ${task.worktree_path}\nBranch: ${task.worktree_branch || "(unknown)"}\nInspect this worktree when present; the main project may not contain the worker changes.`
-    : "Worker worktree: none; inspect the project working tree.";
+    : task.workspace_path
+      ? `Workspace: ${task.workspace_path} (${task.workspace_kind || "workspace"})\nBase: ${task.workspace_base || "unknown"}\nDirty snapshot: ${task.workspace_snapshot || "none"}`
+      : "Worker worktree: none; inspect the project working tree.";
   const findings = String(task.result || "").trim().slice(0, 8000) || "(worker returned no text result)";
   const originalBrief = String(task.brief || "").trim().slice(0, 6000);
+  const contract = [
+    task.completion_token ? "completion token: required (already checked; value omitted)" : null,
+    task.artifact_path
+      ? `artifact: ${task.artifact_path}${task.artifact_contains ? ` (marker: ${task.artifact_contains})` : ""}`
+      : null,
+    task.require_diff ? "git diff: required (already checked)" : null,
+  ].filter(Boolean).join("\n") || "(no completion contract)";
 
   return `You are the independent acceptance reviewer for a completed Foreman task.
 
 Do not modify files, do not change the ledger, and do not start another worker.
-Check the delivered work against the original brief and acceptance criteria.
-Prefer executable evidence: inspect the diff, run the relevant tests/build when safe, and check for unrelated or out-of-scope changes.
-Do not accept a claim just because the worker says it is done.
+Judge only this task's delivery. Do not assume another task, thread, or review
+already checked it: no cross-task conversation is available to you.
+
+ACCEPTANCE PRECEDENCE
+1. The task's explicit acceptance criteria are the contract for what "done" means.
+2. AGENTS.md / CLAUDE.md / CONTRIBUTING / test docs are project policy and a
+   source of checks. Follow them, but do not turn every rule into a new
+   product requirement.
+3. Tests, builds, contracts, and existing checks are evidence, not extra
+   acceptance criteria. A green suite proves only what the suite covers.
+4. If acceptance is absent, infer the minimum behavior from the brief and mark it
+   as inferred. Do not add nice-to-have scope.
+5. If user acceptance conflicts with project policy or safety, report the
+   conflict; use "needs_human" when the conflict cannot be resolved mechanically.
+
+DEDUPLICATION PROTOCOL
+- Build one criterion map: normalize overlapping user acceptance, AGENTS.md
+  requirements, and test gates into one entry per distinct outcome. Do not
+  restate the same check under several criteria.
+- For each criterion, first look for existing evidence. Reuse a check only when
+  it names the command/result, applies to the current tree, and actually covers
+  the criterion. A claim such as "tests pass" without a command or result is
+  not reusable evidence.
+- Reuse the worker's relevant test/build evidence when it is specific and the
+  tree has not changed after it. Run only the smallest missing check needed to
+  close a gap.
+- Do not rerun the entire suite by default. A full suite is justified only when
+  acceptance or project policy requires it, the change is broad or touches
+  shared infrastructure, the worker evidence is missing/stale, or the work is
+  high-risk.
+- High-risk work (security/auth, data migration/destructive operations,
+  payments, release/deploy, or a flaky critical path) must be independently
+  checked; do not pass it from worker claims alone.
+- If a required check is unavailable or too expensive to run here, mark that
+  criterion "unknown" and return "needs_human" rather than guessing.
+- Stop once every criterion has adequate evidence. Do not run more checks just
+  to increase confidence.
+- Put reused checks, newly run checks, and deliberately skipped checks in the
+  "checks" object so the next reader can see why work was not duplicated.
+
+EVIDENCE ALREADY AVAILABLE (do not repeat deterministic contract checks)
+${contract}
+${worktree}
 
 ORIGINAL TASK
 Title: ${oneLine(task.title, 200)}
@@ -57,27 +106,37 @@ ${originalBrief}
 ACCEPTANCE CRITERIA
 ${acceptance}
 
-WORKER RESULT
+WORKER RESULT (a claim, not proof)
 ${findings}
-
-WORKTREE
-${worktree}
 
 Return ONE JSON object only, with this shape:
 {
   "verdict": "pass" | "fail" | "needs_human",
   "summary": "one short paragraph for the user",
   "criteria": [
-    { "criterion": "...", "status": "pass" | "fail" | "unknown", "evidence": "..." }
+    {
+      "criterion": "...",
+      "status": "pass" | "fail" | "unknown",
+      "evidence": "...",
+      "source": "worker" | "reviewer" | "contract" | "project_policy" | "none",
+      "reused": true
+    }
   ],
+  "checks": {
+    "reused": ["command or evidence reused and why it is fresh"],
+    "run": ["check you actually ran"],
+    "skipped": ["check deliberately not run and why"]
+  },
   "findings": [
     { "severity": "blocker" | "major" | "minor", "issue": "...", "evidence": "..." }
   ]
 }
 
-Use "pass" only when the evidence supports the acceptance criteria. Use
-"needs_human" for subjective, visual, or unverifiable outcomes. Do not include
-markdown fences or prose outside the JSON object.`;
+Use "pass" only when every required criterion is supported by adequate evidence
+and there is no blocker/major finding. Use "needs_human" for subjective,
+visual, ambiguous, conflicting, or unverifiable outcomes. Never pass just
+because the worker says it is done. Do not include markdown fences or prose
+outside the JSON object.`;
 }
 
 function parseObject(text) {
@@ -123,6 +182,7 @@ function normalizeCriterion(item) {
   if (!item || typeof item !== "object") return null;
   const criterion = String(item.criterion || item.id || item.name || "").trim();
   if (!criterion) return null;
+  const source = String(item.source || "").toLowerCase().replace(/-/g, "_");
   return {
     criterion: criterion.slice(0, 1000),
     status: ["pass", "fail", "unknown"].includes(
@@ -131,6 +191,31 @@ function normalizeCriterion(item) {
       ? String(item.status).toLowerCase()
       : "unknown",
     evidence: item.evidence ? String(item.evidence).slice(0, 4000) : null,
+    source: [
+      "worker",
+      "reviewer",
+      "contract",
+      "project_policy",
+      "none",
+    ].includes(source)
+      ? source
+      : "none",
+    reused: Boolean(item.reused),
+  };
+}
+
+function normalizeChecks(checks) {
+  if (!checks || typeof checks !== "object" || Array.isArray(checks)) {
+    return { reused: [], run: [], skipped: [] };
+  }
+  const normalizeList = (value) =>
+    Array.isArray(value)
+      ? value.map((item) => String(item).trim()).filter(Boolean).slice(0, 20)
+      : [];
+  return {
+    reused: normalizeList(checks.reused),
+    run: normalizeList(checks.run),
+    skipped: normalizeList(checks.skipped),
   };
 }
 
@@ -144,6 +229,7 @@ export function parseReviewResult(text) {
       state: "needs_human",
       summary: "reviewer did not return a valid JSON verdict",
       criteria: [],
+      checks: { reused: [], run: [], skipped: [] },
       findings: [],
       raw,
     };
@@ -159,6 +245,7 @@ export function parseReviewResult(text) {
         String(parsed.summary || "").trim() ||
         "reviewer returned an unknown verdict",
       criteria: [],
+      checks: { reused: [], run: [], skipped: [] },
       findings: [],
       raw,
     };
@@ -169,6 +256,7 @@ export function parseReviewResult(text) {
   const criteria = Array.isArray(parsed.criteria)
     ? parsed.criteria.map(normalizeCriterion).filter(Boolean).slice(0, 30)
     : [];
+  const checks = normalizeChecks(parsed.checks);
   const blockers = findings.filter(
     (finding) => finding.severity === "blocker" || finding.severity === "major",
   );
@@ -184,6 +272,7 @@ export function parseReviewResult(text) {
       String(parsed.summary || "").trim().slice(0, 8000) ||
       (verdict === "pass" ? "独立验收通过。" : "独立验收需要人工确认。"),
     criteria,
+    checks,
     findings,
     raw,
   };

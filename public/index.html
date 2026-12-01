@@ -1368,6 +1368,12 @@
       if (task.reviewStatus) {
         metaChildren.push(metaItem("review", task.reviewStatus));
       }
+      if (task.reviewEvidenceLabel) {
+        metaChildren.push(metaItem("evidence", task.reviewEvidenceLabel));
+      }
+      if (task.workspaceLabel) {
+        metaChildren.push(metaItem("workspace", task.workspaceLabel));
+      }
       const meta = el("div", { class: "meta" }, ...metaChildren);
       card.append(meta);
 

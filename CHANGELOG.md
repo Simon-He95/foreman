@@ -4,7 +4,7 @@ All notable changes to Foreman are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.8.0] - 2026-12-01
 
 ### Added
 
@@ -13,12 +13,45 @@ All notable changes to Foreman are documented here. The format follows
   verdict blocks it with a structured summary. `--review` / `--no-review`,
   `--accept`, and `reviewMode` control the policy; the reviewer can inspect the
   worker worktree and is hidden from the user's task list.
+- Workspace isolation: `workspaceMode` (`auto`/`always`/`never`) selects
+  isolated worktrees for code tasks, dirty snapshots for uncommitted changes,
+  and main-checkout read-only tasks. Artifact/diff contracts and review use the
+  recorded workspace.
+- Review acceptance deduplication: one criterion map across user acceptance,
+  `AGENTS.md`/project policy, and tests; fresh worker evidence is reused when it
+  applies to the current tree, and the full suite is no longer re-run by
+  default. Review results record `source`, `reused`, and reused/run/skipped
+  checks for audit.
+- Delivery flow documentation with an end-to-end task walkthrough, workspace and
+  review branches, and the exact master notification receipts.
+- Main Run product contract: dispatcher-only responsibilities, bounded context,
+  optional acceptance from the leader, a shorter operating prompt, and
+  model-evaluation guidance for cheaper main models.
+- Deterministic task-contract and routing hardening: `add_task` requires a
+  meaningful brief; artifact/mutating briefs are isolated even when a cheap
+  dispatcher labels them `light`; unsupported tier-default effort falls back to
+  the model default.
+- Fresh-install and upgrade hardening: `foreman init` writes `workspaceBase` and
+  `notifyDetail`, normalizes tier efforts to advertised model capabilities, and
+  existing `t3Worktree:false` configs still load as `workspaceMode:auto`.
+  Schema v8 adds the workspace columns to an existing v7 ledger without losing
+  tasks.
+- Start and final master notifications now include the workspace, review evidence
+  counts, duration, and review task id; the dashboard exposes the same review
+  evidence counts. `notifyDetail: "compact"` (default) keeps the main Run
+  context bounded; `full` opts into longer receipts.
+
+### Changed
+
+- Legacy `t3Worktree: false` configs now map to `workspaceMode: "auto"` because
+  older `foreman init` wrote `false` by default. Use explicit
+  `workspaceMode: "never"` to force the main checkout.
 
 ### Fixed
 
-- Cancel no longer marks a task `cancelled` when the T3 CLI cannot stop a live
-  thread. The task becomes `blocked` with a clear "stop it in T3" message, and
-  the leader state stays truthful.
+- Cancel now uses the T3 native `orchestration.forceStopThread` RPC when
+  available, and otherwise reports an unconfirmed cancel as `blocked` instead
+  of falsely marking the task `cancelled`.
 
 ## [1.7.1] - 2026-11-30
 

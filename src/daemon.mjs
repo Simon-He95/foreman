@@ -15,6 +15,7 @@ import {
   parseReviewResult,
   shouldReviewTask,
 } from "./review.mjs";
+import { prepareWorkspace, workspaceTaskPatch } from "./workspace.mjs";
 import {
   assertT3ProviderId,
   mergeModelRoutes,
@@ -46,6 +47,49 @@ function isAwaitingReview(task) {
       !task.review_of &&
       task.review_task_id &&
       ["pending", "running"].includes(task.review_state),
+  );
+}
+
+function shortText(value, max = 600) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function workspaceReceipt(task) {
+  if (!task?.workspace_kind) return "主 checkout";
+  if (task.workspace_kind === "worktree") {
+    return task.workspace_snapshot
+      ? "隔离 worktree（dirty snapshot；主 checkout 未动）"
+      : "隔离 worktree（HEAD；主 checkout 未动）";
+  }
+  return `主 checkout${Number(task.workspace_dirty || 0) === 1 ? "（dirty，只读）" : "（clean）"}`;
+}
+
+function reviewChecksReceipt(parsed) {
+  const checks = parsed?.checks || {};
+  const parts = [
+    checks.reused?.length ? `复用 ${checks.reused.length} 项` : null,
+    checks.run?.length ? `新跑 ${checks.run.length} 项` : null,
+    checks.skipped?.length ? `跳过 ${checks.skipped.length} 项` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "未记录检查明细";
+}
+
+function reviewBlockers(parsed, max = 3) {
+  return (parsed?.findings || [])
+    .filter((finding) => finding.severity === "blocker" || finding.severity === "major")
+    .slice(0, max)
+    .map((finding) => `- ${finding.severity}: ${shortText(finding.issue, 240)}`)
+    .join("\n");
+}
+
+function isStopUnconfirmed(task) {
+  return Boolean(
+    task &&
+      task.status === "blocked" &&
+      /cannot confirm the old worker stopped|worker may still be live/i.test(
+        task.error || "",
+      ),
   );
 }
 
@@ -154,6 +198,29 @@ export class Daemon {
       `⛔ 启动前路由校验失败：${task.title}（${task.id}）\n${reason}`,
       task.master_thread_id,
     );
+    return updated;
+  }
+
+  async blockBeforeStart(task, reason) {
+    const updated = updateTask(this.db, task.id, {
+      status: "blocked",
+      lease_until: null,
+      not_before: null,
+      error: reason,
+      finished_at: null,
+    });
+    appendEvent(this.db, task.id, "workspace_blocked", { reason });
+    appendInbox(this.db, "needs_human", task.id, {
+      title: task.title,
+      error: reason,
+    });
+    notifyMaster(
+      this.db,
+      this.config,
+      `⛔ 工作区准备失败：${task.title}（${task.id}）\n${reason}`,
+      task.master_thread_id,
+    );
+    this.logger.warn(`[daemon] workspace blocked ${task.id}: ${reason}`);
     return updated;
   }
 
@@ -412,6 +479,13 @@ export class Daemon {
     if (slots === 0) return;
     const queued = queuedTasks(this.db, slots);
     for (const task of queued) {
+      let workspace;
+      try {
+        workspace = prepareWorkspace(task, this.config);
+      } catch (error) {
+        await this.blockBeforeStart(task, `workspace preparation failed: ${error.message}`);
+        continue;
+      }
       const target = this.resolveTaskTarget(task);
       if (task.adapter === "t3" && target.model && !target.validation.ok) {
         this.preflightFailure(task, target.validation);
@@ -425,6 +499,7 @@ export class Daemon {
         provider: target.provider || task.provider,
         model: target.model || task.model,
         effort: task.effort,
+        ...workspaceTaskPatch(workspace),
         target,
         attempts: task.attempts + 1,
         started_at: ts,
@@ -478,6 +553,7 @@ export class Daemon {
             this.config,
             [
               `▶️ 开始：${task.title}（${task.id}）${model ? ` · ${model}` : ""}${task.effort ? ` / ${task.effort}` : ""}`,
+              `工作区：${workspaceReceipt(updated)}`,
               started.link,
             ].join("\n"),
             task.master_thread_id,
@@ -641,6 +717,7 @@ export class Daemon {
     const reviewed = {
       ...fresh,
       result: asText(outcome.result),
+      workspace_path: worktree.worktreePath || fresh.workspace_path,
       worktree_path: worktree.worktreePath,
       worktree_branch: worktree.worktreeBranch,
     };
@@ -704,8 +781,12 @@ export class Daemon {
       review_verdict: null,
       review_summary: null,
       review_result: null,
-      worktree_path: worktree.worktreePath,
-      worktree_branch: worktree.worktreeBranch,
+      ...(worktree.worktreePath
+        ? { workspace_path: worktree.worktreePath, worktree_path: worktree.worktreePath }
+        : {}),
+      ...(worktree.worktreeBranch
+        ? { workspace_branch: worktree.worktreeBranch, worktree_branch: worktree.worktreeBranch }
+        : {}),
       lease_until: null,
       not_before: null,
       heartbeat_at: ts,
@@ -765,6 +846,8 @@ export class Daemon {
       verdict: parsed.verdict,
       state: parsed.state,
       summary: parsed.summary,
+      criteria: parsed.criteria,
+      checks: parsed.checks,
       findings: parsed.findings,
     });
 
@@ -811,9 +894,34 @@ export class Daemon {
       findings: parsed.findings,
     });
 
-    const notification = passed
-      ? `✅ 验收通过：${parent.title}（${parent.id}）\n${parsed.summary}\n\n验收线程：${review.id}。需要完整过程或细节，直接在主会话里问 Foreman。`
-      : `⛔ 验收未通过：${parent.title}（${parent.id}）\n${parsed.summary}\n\n验收线程：${review.id}。需要完整过程或细节，直接在主会话里问 Foreman。`;
+    const fullDetail = this.config.notifyDetail === "full";
+    const blockers = reviewBlockers(parsed, fullDetail ? 3 : 2);
+    const resultLimit = fullDetail ? 700 : 180;
+    const summaryLimit = fullDetail ? 900 : 320;
+    const passReceipt = [
+      `✅ 验收通过：${parent.title}（${parent.id}）`,
+      `结果：${shortText(parent.result || parsed.summary, resultLimit)}`,
+      `验收摘要：${shortText(parsed.summary, summaryLimit)}`,
+      `验收：pass · ${reviewChecksReceipt(parsed)}`,
+      `工作区：${workspaceReceipt(parent)}`,
+      fullDetail
+        ? `耗时：${formatDuration(ts - (parent.started_at || parent.created_at))}`
+        : null,
+      `验收线程：${review.id}`,
+      "需要完整过程或细节，直接在主会话里问 Foreman。",
+    ].filter(Boolean);
+    const blockedReceipt = [
+      parsed.verdict === "fail"
+        ? `⛔ 验收未通过：${parent.title}（${parent.id}）`
+        : `⛔ 验收需要人工判断：${parent.title}（${parent.id}）`,
+      `结论：${shortText(parsed.summary, summaryLimit)}`,
+      blockers ? `问题：\n${blockers}` : null,
+      `验收：${parsed.verdict} · ${reviewChecksReceipt(parsed)}`,
+      `工作区：${workspaceReceipt(parent)}`,
+      `验收线程：${review.id}`,
+      "需要完整过程或细节，直接在主会话里问 Foreman。",
+    ].filter(Boolean);
+    const notification = (passed ? passReceipt : blockedReceipt).join("\n");
     if (passed) {
       this.stats.done += 1;
       appendInbox(this.db, "task_completed", parent.id, {
@@ -823,6 +931,8 @@ export class Daemon {
           taskId: review.id,
           verdict: parsed.verdict,
           summary: parsed.summary,
+          checks: parsed.checks,
+          criteria: parsed.criteria,
           findings: parsed.findings,
         },
         threadId: parent.thread_id,
@@ -839,6 +949,8 @@ export class Daemon {
           taskId: review.id,
           verdict: parsed.verdict,
           summary: parsed.summary,
+          checks: parsed.checks,
+          criteria: parsed.criteria,
           findings: parsed.findings,
         },
         threadId: parent.thread_id,
@@ -890,7 +1002,15 @@ export class Daemon {
         }
       } else {
         try {
-          contract = verifyContract(fresh, outcome);
+          const outcomeWorktree = reviewWorktree(outcome);
+          contract = verifyContract(
+            {
+              ...fresh,
+              workspace_path:
+                outcomeWorktree.worktreePath || fresh.workspace_path,
+            },
+            outcome,
+          );
         } catch (err) {
           contract = {
             ok: false,
@@ -924,9 +1044,11 @@ export class Daemon {
       status,
       result: asText(outcome.result),
       error,
-      ...(worktree.worktreePath ? { worktree_path: worktree.worktreePath } : {}),
+      ...(worktree.worktreePath
+        ? { workspace_path: worktree.worktreePath, worktree_path: worktree.worktreePath }
+        : {}),
       ...(worktree.worktreeBranch
-        ? { worktree_branch: worktree.worktreeBranch }
+        ? { workspace_branch: worktree.worktreeBranch, worktree_branch: worktree.worktreeBranch }
         : {}),
       lease_until: null,
       not_before: null,
@@ -958,7 +1080,7 @@ export class Daemon {
         this.config,
         `${
           fresh.adapter === "mock" ? "🧪 MOCK " : ""
-        }✅ 完成：${fresh.title}（${fresh.id}）· ${formatDuration(ts - (fresh.started_at || fresh.created_at))}\n${String(asText(outcome.result) || "").slice(0, 1200)}\n\n${
+        }✅ 完成：${fresh.title}（${fresh.id}）· ${formatDuration(ts - (fresh.started_at || fresh.created_at))}\n${shortText(asText(outcome.result) || "", this.config.notifyDetail === "full" ? 1200 : 220)}\n工作区：${workspaceReceipt(fresh)}\n\n${
           fresh.adapter === "mock"
             ? "这是演练结果，不是真实执行。需要真实数据请在 foreman.config.json 设置 adapter=t3，并把 default project adapter 切到 t3。"
             : "需要完整过程或细节，直接在主会话里问 Foreman。"
@@ -1033,7 +1155,7 @@ export class Daemon {
         stopped?.stopped === true || stopped?.missing === true,
       );
       if (!confirmed) {
-        const error = `cancel requested but the worker may still be live: ${stopped?.reason || stopError || "adapter did not confirm stop"} (thread ${task.thread_id}). Use Stop in T3, then retry or cancel again.`;
+        const error = `cancel requested but cannot confirm the old worker stopped: the worker may still be live: ${stopped?.reason || stopError || "adapter did not confirm stop"} (thread ${task.thread_id}). Use Stop in T3, then retry or cancel again.`;
         const blocked = updateTask(this.db, task.id, {
           status: "blocked",
           lease_until: null,
@@ -1089,10 +1211,7 @@ export class Daemon {
       error.status = 404;
       throw error;
     }
-    if (
-      task.status === "blocked" &&
-      /cannot confirm the old worker stopped/.test(task.error || "")
-    ) {
+    if (isStopUnconfirmed(task)) {
       let stopped = null;
       let stopError = null;
       try {
@@ -1135,8 +1254,7 @@ export class Daemon {
     }
     if (
       !verified &&
-      task.status === "blocked" &&
-      /cannot confirm the old worker stopped/.test(task.error || "")
+      isStopUnconfirmed(task)
     ) {
       const error = new Error(
         "blocked task may still have a live worker; verify it in the adapter before retrying",

@@ -124,7 +124,8 @@ review thread checks the result against the brief, the worker worktree, and any
 `--accept` criteria. Pass becomes `done`; fail or `needs_human` becomes one
 `blocked` task with the reviewer summary. Use `--no-review`, `--review`, or
 `reviewMode` when you need a different policy; see
-[the review gate](review-gate.md).
+[the review gate](review-gate.md); the complete lifecycle and notification
+examples are in [delivery flow](delivery-flow.md).
 
 From a source checkout, `npm run t3:register-foreman` is equivalent to the
 registration part. If you use DimAgent as the worker, also run

@@ -24,7 +24,9 @@ queue, routing, status, and retry layer around them.
 - [Design](../DESIGN.md) — principles, non-goals, runtime topology, module map
 - [Why Foreman](why-foreman.md) — one-page positioning, T3 boundary, three promises
 - [Concepts](concepts.md) — master, workers, ledger, lineage, effort
-- [Verified delivery gate](review-gate.md) — independent acceptance review, evidence, trust levels
+- [Main Run](main-run.md) — dispatcher contract, model strategy, context budget, how to evaluate a cheaper main model
+- [Delivery flow](delivery-flow.md) — end-to-end task lifecycle, notifications, and a complete example
+- [Verified delivery gate](review-gate.md) — independent acceptance review, evidence reuse/deduplication, trust levels
 - [Workspace isolation](workspaces.md) — worktree policy, dirty snapshots, contract/review consistency
 - [Commands](commands.md) — CLI, task flags, and model catalog
 - [Configuration](configuration.md) — every config key and environment variable
@@ -39,7 +41,7 @@ queue, routing, status, and retry layer around them.
 
 ## Status and limits
 
-Foreman is 1.7.x. The ledger, leases, retries, completion contracts, verified
+Foreman is 1.8.x. The ledger, leases, retries, completion contracts, verified
 delivery gate, mock and T3 adapters, dashboard, workers, native lineage,
 resolved target plans,
 automatic T3 thread reconciliation, npm update awareness, schema migrations,
@@ -54,6 +56,8 @@ Known limits:
 - T3 completion is polled each tick; MCP events/webhooks are future work
 - master notifications are T3 user-role messages, not OS notifications
 - one bound master thread; multi-project master routing is on the roadmap
+- review threads have no cross-task conversation; overlapping tasks are not
+  semantically auto-merged. Exact duplicate submissions use idempotency keys.
 - tier targets are explicit config (`modelTiers` or legacy fields); target
   resolution uses the T3 catalog snapshot
 - the T3 catalog is cache-backed, not a live capability/auth RPC; provider auth

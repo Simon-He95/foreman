@@ -67,7 +67,7 @@ import {
 import { reconcileT3Threads } from "./reconcile.mjs";
 import { reviewModeForRequest } from "./review.mjs";
 import { startServer } from "./server.mjs";
-import { buildStateCard, contractLabel, ruleReply } from "./state.mjs";
+import { buildStateCard, contractLabel, ruleReply, workspaceLabel } from "./state.mjs";
 import { WorkerRunner } from "./worker-runner.mjs";
 import { workerSnapshot } from "./worker-broker.mjs";
 
@@ -282,6 +282,7 @@ function printTask(task) {
     );
   }
   if (task.review_task_id) console.log(`  review_task=${task.review_task_id}`);
+  if (workspaceLabel(task)) console.log(`  ${workspaceLabel(task)}`);
 }
 
 function configPathFor(cwd) {
@@ -337,6 +338,13 @@ function initDefaultT3Choice(choices) {
     choices[0] ||
     null
   );
+}
+
+function initEffortForChoice(choice, wanted) {
+  const supported = Array.isArray(choice?.efforts) ? choice.efforts : [];
+  if (!supported.length || supported.includes(wanted)) return wanted;
+  if (supported.includes("auto")) return "auto";
+  return supported[0];
 }
 
 function initDefaultWorkerModel(choices, provider) {
@@ -550,6 +558,7 @@ async function commandInit(flags) {
     let leaderProvider = null;
     let leaderModel = null;
     let leaderEffort = null;
+    let selectedWorkerChoice = null;
     if (mode === "t3") {
       const catalog = initT3Catalog();
       const choices = catalog.choices;
@@ -608,6 +617,9 @@ async function commandInit(flags) {
       provider = resolved.provider;
       model = resolved.model;
       console.log(`Using: ${provider} / ${model}`);
+      selectedWorkerChoice = choices.find(
+        (choice) => choice.provider === provider && choice.model === model,
+      );
 
       const leaderModes = [
         "rule",
@@ -672,6 +684,17 @@ async function commandInit(flags) {
             flags["leader-effort"] ||
               (await ask("Leader effort (auto|none|high|max)", "high")),
           ).trim() || null;
+        const selectedLeaderChoice = choices.find(
+          (choice) =>
+            choice.provider === leaderProvider &&
+            choice.model === leaderModel,
+        );
+        if (selectedLeaderChoice) {
+          leaderEffort = initEffortForChoice(
+            selectedLeaderChoice,
+            leaderEffort || "auto",
+          );
+        }
       }
     }
     const dataDir = path.resolve(
@@ -722,16 +745,35 @@ async function commandInit(flags) {
       forceProvider: flags["force-provider"] ? String(flags["force-provider"]).trim() : null,
       workerModelRoutes: null,
       modelTiers:
-        mode === "t3"
+        mode === "t3" && selectedWorkerChoice
           ? {
-              light: { provider, model, effort: "none" },
-              standard: { provider, model, effort: "auto" },
-              deep: { provider, model, effort: "max" },
-              coding: { provider, model, effort: "max" },
+              light: {
+                provider,
+                model,
+                effort: initEffortForChoice(selectedWorkerChoice, "none"),
+              },
+              standard: {
+                provider,
+                model,
+                effort: initEffortForChoice(selectedWorkerChoice, "auto"),
+              },
+              deep: {
+                provider,
+                model,
+                effort: initEffortForChoice(selectedWorkerChoice, "max"),
+              },
+              coding: {
+                provider,
+                model,
+                effort: initEffortForChoice(selectedWorkerChoice, "max"),
+              },
             }
           : null,
       t3ReasoningOption: mode === "t3" ? (provider === "dim" ? "thought_level" : "effort") : null,
-      t3Worktree: false,
+      t3Worktree: true,
+      workspaceMode: "auto",
+      workspaceBase: "HEAD",
+      notifyDetail: "compact",
       concurrency: Number(flags.concurrency || 2),
       leaderMode,
       leaderProvider,
@@ -808,12 +850,22 @@ async function commandInit(flags) {
 async function commandAdd(flags, positional) {
   const title = positional.join(" ").trim();
   if (!title) {
-    console.error("usage: foreman add <title> [--brief text] [--priority 50] [--adapter mock|t3] [--project name|path] [--category light|standard|deep|coding] [--model slug] [--effort auto|none|high|max] [--review|--no-review] [--accept text] [--idempotency-key key] [--done-token DONE] [--artifact path] [--artifact-contains text] [--require-diff]");
+    console.error("usage: foreman add <title> [--brief text] [--priority 50] [--adapter mock|t3] [--project name|path] [--category light|standard|deep|coding] [--model slug] [--effort auto|none|high|max] [--review|--no-review] [--accept text] [--workspace auto|always|never] [--idempotency-key key] [--done-token DONE] [--artifact path] [--artifact-contains text] [--require-diff]");
     process.exitCode = 2;
     return;
   }
   if (flags.review && flags["no-review"]) {
     throw new Error("use either --review or --no-review, not both");
+  }
+  const workspaceMode = flags.workspace
+    ? String(flags.workspace)
+    : flags["no-worktree"]
+      ? "never"
+      : flags.worktree
+        ? "always"
+        : null;
+  if (workspaceMode && !["auto", "always", "never"].includes(workspaceMode)) {
+    throw new Error("--workspace must be auto, always, or never");
   }
   const { config, db } = open(overridesFromFlags(flags));
   const projectFlag = flags.project ? String(flags.project) : null;
@@ -838,7 +890,7 @@ async function commandAdd(flags, positional) {
     routes,
     modelOverride: Boolean(flags.model),
   });
-  const targetPlan = resolveTargetPlan(
+  let targetPlan = resolveTargetPlan(
     config,
     {
       provider:
@@ -859,6 +911,31 @@ async function commandAdd(flags, positional) {
       ],
     },
   );
+  if (
+    !targetPlan.validation.ok &&
+    !flags.effort &&
+    !flags.model &&
+    plan.source === "tier"
+  ) {
+    const fallback = resolveTargetPlan(
+      config,
+      {
+        provider: targetPlan.provider,
+        model: targetPlan.model,
+        effort: "auto",
+      },
+      {
+        source: "fallback",
+        preferredProviders: [
+          config.forceProvider,
+          plan.provider,
+          flags.provider,
+          config.t3Provider,
+        ],
+      },
+    );
+    if (fallback.validation.ok) targetPlan = fallback;
+  }
   const provider = assertT3ProviderId(targetPlan.provider);
   if (adapter === "t3" && plan.model && !targetPlan.validation.ok) {
     throw new Error(targetPlan.validation.errors.join("; "));
@@ -875,8 +952,10 @@ async function commandAdd(flags, positional) {
     permissionMode: flags.permission || null,
     provider,
     model: targetPlan.model || plan.model,
-    effort: plan.effort,
+    effort: targetPlan.effort || plan.effort,
     target: targetPlan,
+    category: plan.tier,
+    workspaceMode,
     maxAttempts: Number(flags["max-attempts"]) || config.maxAttempts,
     completionToken: flags["done-token"]
       ? String(flags["done-token"]).trim()

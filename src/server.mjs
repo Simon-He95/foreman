@@ -60,7 +60,7 @@ import {
   projectNameMap,
   resolveTaskProject,
 } from "./registry.mjs";
-import { buildStateCard, contractLabel, formatDuration, shortPath, STATUS_LABEL } from "./state.mjs";
+import { buildStateCard, contractLabel, formatDuration, shortPath, STATUS_LABEL, workspaceLabel } from "./state.mjs";
 import { reviewModeForRequest, reviewStatusText } from "./review.mjs";
 import { checkForUpdate, currentVersion, readUpdateCache } from "./update.mjs";
 import { advertisedModelChoices } from "./leader-options.mjs";
@@ -189,6 +189,23 @@ function readBody(req, limit = 1024 * 1024) {
   });
 }
 
+function reviewEvidenceLabel(task) {
+  if (!task?.review_result) return null;
+  try {
+    const parsed = JSON.parse(task.review_result);
+    const checks = parsed?.checks;
+    if (!checks || typeof checks !== "object") return null;
+    const parts = [
+      checks.reused?.length ? `复用 ${checks.reused.length}` : null,
+      checks.run?.length ? `新跑 ${checks.run.length}` : null,
+      checks.skipped?.length ? `跳过 ${checks.skipped.length}` : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(" · ") : null;
+  } catch {
+    return null;
+  }
+}
+
 function decorateTask(task, config, projectNames = null) {
   const ts = Date.now();
   const elapsedMs =
@@ -217,6 +234,8 @@ function decorateTask(task, config, projectNames = null) {
     projectKey: task.project_key || null,
     contractLabel: contractLabel(task),
     reviewStatus: reviewStatusText(task),
+    reviewEvidenceLabel: reviewEvidenceLabel(task),
+    workspaceLabel: workspaceLabel(task),
     reviewSummary: task.review_summary || null,
     reviewTaskId: task.review_task_id || null,
     reviewState: task.review_state || null,
@@ -924,6 +943,19 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           review: body.review === true,
           noReview: body.noReview === true,
         });
+        const workspaceMode = body.workspaceMode
+          ? String(body.workspaceMode).trim()
+          : body.noWorktree === true
+            ? "never"
+            : body.worktree === true
+              ? "always"
+              : null;
+        if (
+          workspaceMode &&
+          !["auto", "always", "never"].includes(workspaceMode)
+        ) {
+          throw httpError(400, "--workspace must be auto, always, or never");
+        }
         const workerId = body.workerId
           ? String(body.workerId).trim().slice(0, 200)
           : null;
@@ -952,7 +984,7 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           masterFc,
           modelOverride: body.modelOverride === true || Boolean(body.model),
         });
-        const targetPlan = resolveTargetPlan(
+        let targetPlan = resolveTargetPlan(
           config,
           {
             provider:
@@ -974,6 +1006,37 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
             ],
           },
         );
+        // Match CLI/leader dispatch: a tier default such as light=none may be
+        // unsupported by a valid model that only advertises auto. If the
+        // request did not explicitly choose effort/model, use the model
+        // default instead of returning a 400 from the dashboard.
+        if (
+          !targetPlan.validation.ok &&
+          !body.effort &&
+          !body.thoughtLevel &&
+          !body.model &&
+          plan.source === "tier"
+        ) {
+          const fallback = resolveTargetPlan(
+            config,
+            {
+              provider: targetPlan.provider,
+              model: targetPlan.model,
+              effort: "auto",
+            },
+            {
+              source: "fallback",
+              preferredProviders: [
+                config.forceProvider,
+                plan.provider,
+                provider,
+                masterFc?.provider,
+                config.t3Provider,
+              ],
+            },
+          );
+          if (fallback.validation.ok) targetPlan = fallback;
+        }
         let taskProvider;
         try {
           taskProvider = assertT3ProviderId(targetPlan.provider);
@@ -998,7 +1061,7 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           masterThreadId,
           provider: taskProvider,
           model: targetPlan.model || plan.model,
-          effort: plan.effort,
+          effort: targetPlan.effort || plan.effort,
           target: targetPlan,
           maxAttempts: Number(body.maxAttempts) || config.maxAttempts,
           completionToken,
@@ -1007,6 +1070,8 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
           requireDiff,
           acceptance,
           reviewMode,
+          category: plan.tier,
+          workspaceMode,
         });
         const deduplicated = Boolean(idempotencyKey && task.id !== draftId);
         json(res, deduplicated ? 200 : 201, {

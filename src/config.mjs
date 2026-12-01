@@ -350,6 +350,9 @@ export function loadConfig(overrides = {}) {
     ),
     reviewModel: pick("reviewModel", "FOREMAN_REVIEW_MODEL", null),
     reviewEffort: pick("reviewEffort", "FOREMAN_REVIEW_EFFORT", null),
+    notifyDetail: String(
+      pick("notifyDetail", "FOREMAN_NOTIFY_DETAIL", "compact"),
+    ).toLowerCase(),
     claudeBin: resolveClaudeBin(
       cwd,
       pick("claudeBin", "FOREMAN_CLAUDE_BIN", null),
@@ -382,12 +385,15 @@ export function loadConfig(overrides = {}) {
     t3Bin: resolveT3Bin(cwd, pick("t3Bin", "FOREMAN_T3_BIN", null)),
     t3Project,
     t3Worktree: bool(pick("t3Worktree", "FOREMAN_T3_WORKTREE", true), true),
+    workspaceMode: pick("workspaceMode", "FOREMAN_WORKSPACE_MODE", null),
+    workspaceBase: pick("workspaceBase", "FOREMAN_WORKSPACE_BASE", null),
     t3WorktreeBase: pick(
       "t3WorktreeBase",
       "FOREMAN_T3_WORKTREE_BASE",
       "HEAD",
     ),
     t3Home: pick("t3Home", "FOREMAN_T3_HOME", null),
+    t3Url: pick("t3Url", "FOREMAN_T3_URL", null),
     t3Provider: pick("t3Provider", "FOREMAN_T3_PROVIDER", null),
     t3Model: pick("t3Model", "FOREMAN_T3_MODEL", null),
     forceProvider: pick("forceProvider", "FOREMAN_FORCE_PROVIDER", null),
@@ -428,6 +434,23 @@ export function loadConfig(overrides = {}) {
   // This is only a fallback for deployments without a readable T3 catalog.
   // The catalog's option descriptor is used whenever it is available.
   config.t3ReasoningOption = config.t3ReasoningOption || "effort";
+  if (!config.workspaceMode) {
+    const legacyT3Worktree =
+      overrides.t3Worktree ??
+      process.env.FOREMAN_T3_WORKTREE ??
+      (Object.prototype.hasOwnProperty.call(file, "t3Worktree")
+        ? file.t3Worktree
+        : undefined);
+    if (legacyT3Worktree !== undefined) {
+      // Older `foreman init` wrote t3Worktree:false by default, so `false` is
+      // ambiguous. Treat it as auto; explicit main-checkout users can set
+      // workspaceMode:never.
+      config.workspaceMode = legacyT3Worktree ? "always" : "auto";
+    } else {
+      config.workspaceMode = "auto";
+    }
+  }
+  config.workspaceMode = String(config.workspaceMode).toLowerCase();
 
   if (!["local", "worker"].includes(config.executionMode)) {
     throw new Error(
@@ -449,6 +472,16 @@ export function loadConfig(overrides = {}) {
   if (!["off", "auto", "always"].includes(config.reviewMode)) {
     throw new Error(
       `unknown review mode: ${config.reviewMode} (use off, auto, or always)`,
+    );
+  }
+  if (!["compact", "full"].includes(config.notifyDetail)) {
+    throw new Error(
+      `unknown notify detail: ${config.notifyDetail} (use compact or full)`,
+    );
+  }
+  if (!["auto", "always", "never"].includes(config.workspaceMode)) {
+    throw new Error(
+      `unknown workspace mode: ${config.workspaceMode} (use auto, always, or never)`,
     );
   }
 
@@ -484,6 +517,7 @@ export function publicConfig(config) {
     reviewProvider,
     reviewModel,
     reviewEffort,
+    notifyDetail,
     claudeBin,
     codexBin,
     codexModel,
@@ -491,9 +525,12 @@ export function publicConfig(config) {
     dimaBin,
     t3Bin,
     t3Home,
+    t3Url,
     t3Project,
     t3Worktree,
     t3WorktreeBase,
+    workspaceMode,
+    workspaceBase,
     t3Provider,
     t3Model,
     forceProvider,
@@ -539,6 +576,7 @@ export function publicConfig(config) {
     reviewProvider,
     reviewModel,
     reviewEffort,
+    notifyDetail,
     claudeBin,
     codexBin,
     codexModel,
@@ -546,9 +584,12 @@ export function publicConfig(config) {
     dimaBin,
     t3Bin,
     t3Home,
+    t3Url,
     t3Project,
     t3Worktree,
     t3WorktreeBase,
+    workspaceMode,
+    workspaceBase,
     t3Provider,
     t3Model,
     forceProvider,

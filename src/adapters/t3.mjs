@@ -1,5 +1,9 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { normalizeEffort } from "../model-policy.mjs";
+import { workspaceManifest } from "../workspace.mjs";
 import {
   parseTargetJson,
   reasoningPlanForTarget,
@@ -193,6 +197,13 @@ function classify(payload, text) {
   if (error) {
     return { state: "failed", error: String(error), raw: thread };
   }
+  if (/(interrupt|stopped|aborted)/.test(status)) {
+    return {
+      state: "cancelled",
+      reason: `thread was ${status}`,
+      raw: thread,
+    };
+  }
   if (/(fail|error|cancel|abort|crash)/.test(status)) {
     return { state: "failed", error: `thread status: ${status}`, raw: thread };
   }
@@ -241,11 +252,87 @@ function classify(payload, text) {
   return { state: "running", raw: null };
 }
 
+function resolveT3Home(t3Home) {
+  return t3Home || process.env.T3CODE_HOME || path.join(os.homedir(), ".t3");
+}
+
+function readT3ServerUrl(t3Home, configured) {
+  if (configured) return String(configured).replace(/\/+$/, "");
+  try {
+    const file = path.join(resolveT3Home(t3Home), "userdata", "server-runtime.json");
+    const runtime = JSON.parse(fs.readFileSync(file, "utf8"));
+    const port = Number(runtime.port);
+    if (Number.isInteger(port) && port > 0) {
+      const host =
+        runtime.host === "0.0.0.0" || runtime.host === "::"
+          ? "127.0.0.1"
+          : runtime.host || "127.0.0.1";
+      return `http://${host}:${port}`.replace(/\/+$/, "");
+    }
+  } catch {
+    // fall back to the default desktop server
+  }
+  return "http://127.0.0.1:3773";
+}
+
+function rpcSocket(url, payload, timeoutMs = 12000) {
+  return new Promise((resolve, reject) => {
+    if (typeof WebSocket !== "function") {
+      reject(new Error("this Node.js runtime has no WebSocket support"));
+      return;
+    }
+    const socket = new WebSocket(url);
+    let settled = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        socket.close();
+      } catch {
+        // ignore
+      }
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const timer = setTimeout(
+      () => finish(new Error(`T3 RPC stopped responding after ${timeoutMs}ms`)),
+      timeoutMs,
+    );
+    socket.addEventListener("open", () => {
+      socket.send(JSON.stringify(payload));
+    });
+    socket.addEventListener("message", (event) => {
+      let message;
+      try {
+        message = JSON.parse(String(event.data));
+      } catch {
+        return;
+      }
+      if (message?._tag !== "Exit") return;
+      if (message.exit?._tag === "Success") {
+        finish(null, message.exit.value);
+      } else {
+        const detail =
+          message.exit?.cause?.message ||
+          message.exit?.message ||
+          JSON.stringify(message.exit || message);
+        finish(new Error(`T3 RPC failed: ${detail}`));
+      }
+    });
+    socket.addEventListener("error", () => {
+      finish(new Error("T3 RPC WebSocket failed"));
+    });
+  });
+}
+
 export class T3Adapter {
   name = "t3";
 
   constructor({
     t3Bin,
+    t3Home,
+    t3Url,
     projectPath,
     worktree,
     worktreeBase,
@@ -256,6 +343,8 @@ export class T3Adapter {
     config = null,
   }) {
     this.t3Bin = t3Bin;
+    this.t3Home = t3Home || process.env.T3CODE_HOME || null;
+    this.t3Url = t3Url || null;
     this.projectPath = projectPath;
     this.worktree = worktree;
     this.worktreeBase = worktreeBase || "HEAD";
@@ -276,16 +365,20 @@ export class T3Adapter {
   async start(task) {
     const project = task.project_path || this.projectPath;
     const needsMainTree = Boolean(
-      task.artifact_path ||
-        Number(task.require_diff || 0) === 1 ||
-        task.review_of,
+      task.review_of ||
+        (!task.workspace_kind &&
+          (task.artifact_path || Number(task.require_diff || 0) === 1)),
     );
+    const useWorktree =
+      task.workspace_kind === "worktree" ||
+      (!task.workspace_kind && this.worktree && !needsMainTree);
     const buildArgs = () => {
       const args = ["thread", "start"];
-      // Artifact/diff contracts are verified against task.project_path. A
-      // separate worktree would make those checks inspect the wrong tree.
-      if (this.worktree && !needsMainTree) {
-        args.push("--worktree", this.worktreeBase);
+      if (useWorktree) {
+        args.push(
+          "--worktree",
+          task.workspace_base || this.worktreeBase,
+        );
       }
       const target =
         task.target && typeof task.target === "object"
@@ -334,6 +427,8 @@ export class T3Adapter {
       }
       if (task.title) args.push("--title", String(task.title).slice(0, 160));
       let brief = String(task.brief || task.title);
+      const manifest = workspaceManifest(task);
+      if (manifest) brief = `${manifest}\n\n${brief}`;
       if (
         task.completion_token &&
         !brief.includes(String(task.completion_token))
@@ -452,11 +547,116 @@ export class T3Adapter {
         reason: `thread is already ${outcome.state}`,
       };
     }
-    return {
-      stopped: false,
-      unsupported: true,
-      reason: "t3 thread CLI has no stop/cancel subcommand; thread is still live",
-    };
+    try {
+      const result = await this.forceStopThread(task.thread_id);
+      return {
+        stopped: true,
+        method: "t3-rpc",
+        outcome: result?.outcome || "released",
+        sharedWithThreadIds: result?.sharedWithThreadIds || [],
+        reason: "t3 forceStopThread accepted",
+      };
+    } catch (error) {
+      return {
+        stopped: false,
+        method: "t3-rpc",
+        reason: `T3 programmatic stop failed: ${error.message}`,
+      };
+    }
+  }
+
+  async controlCall(args) {
+    const candidates = [
+      this.t3Bin,
+      process.env.T3CODE_CLI_PATH,
+      path.join(os.homedir(), ".t3", "bin", "t3"),
+      "t3",
+    ].filter(Boolean);
+    let lastError = null;
+    for (const bin of [...new Set(candidates)]) {
+      try {
+        return await run(bin, args, {
+          cwd: this.projectPath,
+          timeoutMs: 30000,
+          env: { T3CODE_HOME: resolveT3Home(this.t3Home) },
+        });
+      } catch (error) {
+        lastError = error;
+        if (error.code !== "ENOENT") break;
+      }
+    }
+    throw lastError || new Error("no T3 CLI available for control RPC");
+  }
+
+  async issueControlToken() {
+    const { code, stdout, stderr } = await this.controlCall([
+      "auth",
+      "session",
+      "issue",
+      "--scope",
+      "orchestration:operate",
+      "--ttl",
+      "2m",
+      "--label",
+      "foreman-stop",
+      "--json",
+    ]);
+    if (code !== 0) {
+      throw new Error(
+        `t3 auth session issue failed: ${stderr.trim() || stdout.trim()}`,
+      );
+    }
+    const data = JSON.parse(stdout);
+    if (!data?.token) throw new Error("t3 auth session issue returned no token");
+    return data;
+  }
+
+  async forceStopThread(threadId) {
+    const session = await this.issueControlToken();
+    try {
+      const base = readT3ServerUrl(this.t3Home, this.t3Url);
+      const ticketResponse = await fetch(
+        `${base}/api/auth/websocket-ticket/rpc`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${session.token}`,
+            "content-type": "application/json",
+          },
+          body: "{}",
+        },
+      );
+      if (!ticketResponse.ok) {
+        throw new Error(
+          `websocket ticket request failed (${ticketResponse.status})`,
+        );
+      }
+      const ticketData = await ticketResponse.json();
+      if (!ticketData?.ticket) throw new Error("websocket ticket missing");
+      const url = new URL(`${base.replace(/^http/, "ws")}/ws`);
+      url.searchParams.set("orchestrationProtocol", "2");
+      url.searchParams.set("wsTicket", ticketData.ticket);
+      return await rpcSocket(
+        url.toString(),
+        {
+          _tag: "Request",
+          id: 1,
+          tag: "orchestration.forceStopThread",
+          payload: { threadId },
+          headers: [],
+        },
+        12000,
+      );
+    } finally {
+      if (session.sessionId) {
+        await this.controlCall([
+          "auth",
+          "session",
+          "revoke",
+          String(session.sessionId),
+        ]).catch(() => {});
+      }
+    }
   }
 
   async workflows() {

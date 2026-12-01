@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -443,6 +443,7 @@ test("user-directed routes persist per master and drive delegated tasks", async 
     assert.match(prompt, /identity: dima::deepseek-v4\.1-flash/);
     assert.match(prompt, new RegExp(`project: ${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
     assert.match(prompt, /worker-routes: standard=dim::dimcode-api-oauth\/deepseek-v4\.1-flash\/max/);
+    assert.ok(prompt.length < 8000, `leader prompt should stay bounded, got ${prompt.length}`);
     const card = buildStateCard(db, config, {
       masterThreadId: "mcp:route-master",
     });
@@ -550,6 +551,63 @@ test("model catalog preflight validates advertised provider/model/effort pairs",
   });
   assert.equal(autoEffort.ok, true);
   assert.equal(autoEffort.reasoning.value, null);
+});
+
+test("leader falls back an unsupported tier effort to the model default", async () => {
+  const dir = tempDir();
+  const home = path.join(dir, "t3-home");
+  fs.mkdirSync(path.join(home, "caches"), { recursive: true });
+  fs.writeFileSync(
+    path.join(home, "caches", "dim.json"),
+    JSON.stringify({
+      providerInstanceId: "dim",
+      status: "ready",
+      models: [
+        {
+          slug: "dim/flash",
+          name: "Flash",
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "thought_level",
+                role: "reasoning",
+                type: "select",
+                options: [{ id: "auto" }],
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  );
+  const config = testConfig(dir, {
+    t3Home: home,
+    t3Provider: "dim",
+    t3Model: "dim/flash",
+    modelFast: "dim/flash",
+  });
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const applied = await leader.applyActions([
+      {
+        type: "add_task",
+        title: "small file",
+        brief: "create a small artifact",
+        category: "light",
+        adapter: "t3",
+        artifactPath: "out.txt",
+      },
+    ]);
+    assert.equal(applied[0].ok, true);
+    const task = getTask(db, applied[0].taskId);
+    assert.equal(task.effort, "auto");
+    assert.equal(task.target_source, "fallback");
+    assert.equal(task.category, "light");
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("resolved target plans persist the actual reasoning option", () => {
@@ -1644,6 +1702,45 @@ test("--cwd initializes and reads a config in the target directory", () => {
   }
 });
 
+test("fresh local init writes a usable non-T3 config", () => {
+  const dir = tempDir();
+  const cli = path.join(ROOT, "src", "cli.mjs");
+  const result = spawnSync(
+    process.execPath,
+    [
+      cli,
+      "init",
+      "--local",
+      "--yes",
+      "--adapter",
+      "mock",
+      "--project",
+      dir,
+      "--data-dir",
+      path.join(dir, ".foreman"),
+      "--port",
+      "52222",
+    ],
+    { cwd: dir, encoding: "utf8", timeout: 20000 },
+  );
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const config = JSON.parse(
+    fs.readFileSync(path.join(dir, "foreman.config.json"), "utf8"),
+  );
+  assert.equal(config.adapter, "mock");
+  assert.equal(config.workspaceMode, "auto");
+  assert.equal(config.workspaceBase, "HEAD");
+  assert.equal(config.notifyDetail, "compact");
+  const status = spawnSync(process.execPath, [cli, "status"], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: 20000,
+  });
+  assert.equal(status.status, 0, status.stderr || status.stdout);
+  assert.match(status.stdout, /ADAPTER: mock/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("CLI flag overrides include leader effort", () => {
   const dir = tempDir();
   try {
@@ -2503,12 +2600,116 @@ test("auto review covers T3 tasks and keeps the worker worktree in the brief", a
     assert.ok(reviewStart);
     assert.match(reviewStart.brief, /\/tmp\/worker-worktree/);
     assert.match(reviewStart.brief, /independent acceptance reviewer/);
+    assert.match(reviewStart.brief, /DEDUPLICATION PROTOCOL/);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
+
+test("T3 adapter acknowledges programmatic stop and classifies interruption", async () => {
+  const adapter = new T3Adapter({
+    t3Bin: "t3",
+    projectPath: "/tmp",
+    t3Url: "http://127.0.0.1:3773",
+  });
+  adapter.show = async () => ({ state: "blocked", error: "waiting" });
+  adapter.forceStopThread = async (threadId) => {
+    assert.equal(threadId, "thread-live");
+    return { outcome: "released", sharedWithThreadIds: [] };
+  };
+  const result = await adapter.stop({ thread_id: "thread-live" });
+  assert.equal(result.stopped, true);
+  assert.equal(result.method, "t3-rpc");
+  assert.equal(result.outcome, "released");
+
+  adapter.forceStopThread = async () => {
+    throw new Error("RPC unavailable");
+  };
+  const failed = await adapter.stop({ thread_id: "thread-live" });
+  assert.equal(failed.stopped, false);
+  assert.match(failed.reason, /RPC unavailable/);
+
+  adapter.show = T3Adapter.prototype.show;
+  adapter.call = async () => ({
+    code: 0,
+    stdout: JSON.stringify({ thread: { status: "interrupted" } }),
+    stderr: "",
+  });
+  const interrupted = await adapter.show({ thread_id: "thread-live" });
+  assert.equal(interrupted.state, "cancelled");
+});
+
+test("daemon prepares a workspace before starting a T3 task", async () => {
+  const dir = tempDir();
+  const repo = path.join(dir, "repo");
+  fs.mkdirSync(repo);
+  const git = (...args) =>
+    spawnSync("git", args, { cwd: repo, encoding: "utf8", timeout: 10000 });
+  assert.equal(git("init", "-q").status, 0);
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "Test");
+  fs.writeFileSync(path.join(repo, "tracked.txt"), "base\n");
+  git("add", "tracked.txt");
+  git("commit", "-qm", "base");
+  fs.writeFileSync(path.join(repo, "tracked.txt"), "dirty\n");
+  fs.writeFileSync(path.join(repo, "untracked.txt"), "new\n");
+  const config = testConfig(dir, { adapter: "t3", reviewMode: "off" });
+  const db = openDb(config.dbPath);
+  const seen = [];
+  const fakeT3 = {
+    leaseMs: 1000,
+    async start(task) {
+      seen.push(task);
+      return { threadId: "workspace-thread" };
+    },
+    async poll() {
+      return {
+        state: "done",
+        result: "workspace task delivered",
+        raw: { worktreePath: "/tmp/foreman-workspace-thread" },
+      };
+    },
+  };
+  try {
+    const task = addTask(db, {
+      title: "workspace task",
+      brief: "change the code",
+      adapter: "t3",
+      projectPath: repo,
+      category: "coding",
+    });
+    const daemon = new Daemon({
+      db,
+      config,
+      adapters: { t3: fakeT3 },
+      logger: quiet,
+    });
+    await daemon.start();
+    await waitFor(() => {
+      const current = getTask(db, task.id);
+      return current.status === "done" ? current : null;
+    });
+    await daemon.stop();
+    const started = seen.find((item) => item.id === task.id);
+    assert.ok(started);
+    assert.equal(started.workspace_kind, "worktree");
+    assert.equal(started.workspace_dirty, 1);
+    assert.match(started.workspace_snapshot, /^refs\/foreman\/workspaces\//);
+    assert.equal(
+      fs.readFileSync(path.join(repo, "tracked.txt"), "utf8"),
+      "dirty\n",
+    );
+    assert.equal(
+      fs.readFileSync(path.join(repo, "untracked.txt"), "utf8"),
+      "new\n",
+    );
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("non-loopback host generates a reusable 0600 access token", () => {
   const dir = tempDir();
@@ -2606,6 +2807,24 @@ test("project registry resolves tasks by name and stores project_id", () => {
   }
 });
 
+test("leader rejects add_task without a meaningful brief", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const applied = await leader.applyActions([
+      { type: "add_task", title: "missing brief" },
+    ]);
+    assert.equal(applied[0].ok, false);
+    assert.match(applied[0].error, /brief is required/);
+    assert.equal(counts(db).total, 0);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("leader add_task can use a registered project name", async () => {
   const dir = tempDir();
   const config = testConfig(dir);
@@ -2618,11 +2837,16 @@ test("leader add_task can use a registered project name", async () => {
         type: "add_task",
         title: "leader-registry",
         brief: "x",
+        acceptance: "the delegated result is present",
         project: "default",
       },
     ]);
     assert.equal(applied[0].ok, true);
     assert.equal(getTask(db, applied[0].taskId).project_id, project.id);
+    assert.equal(
+      getTask(db, applied[0].taskId).acceptance,
+      "the delegated result is present",
+    );
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -3044,6 +3268,30 @@ test("cancel is not reported complete when the adapter cannot stop the thread", 
     assert.ok(
       taskEvents(db, task.id).some((event) => event.type === "cancel_unconfirmed"),
     );
+
+    let stopCalls = 0;
+    const retrying = new Daemon({
+      db,
+      config,
+      adapters: {
+        mock: {
+          ...fake,
+          async stop() {
+            stopCalls += 1;
+            return { stopped: true, missing: true };
+          },
+        },
+      },
+      logger: quiet,
+    });
+    assert.throws(
+      () => retrying.retry(task.id),
+      /live worker|verify it in the adapter/,
+    );
+    const retried = await retrying.retryVerified(task.id);
+    assert.equal(stopCalls, 1);
+    assert.equal(retried.status, "queued");
+    assert.equal(retried.thread_id, null);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -3135,6 +3383,72 @@ test("health reports not ready when the t3 adapter is unavailable", async () => 
     assert.equal(body.ok, false);
     assert.equal(body.adapterHealth.ok, false);
     assert.match(body.adapterHealth.detail, /daemon is not running/);
+  } finally {
+    await server.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("HTTP task add falls back an unsupported tier effort instead of returning 400", async () => {
+  const dir = tempDir();
+  const home = path.join(dir, "t3-home");
+  fs.mkdirSync(path.join(home, "caches"), { recursive: true });
+  fs.writeFileSync(
+    path.join(home, "caches", "dim.json"),
+    JSON.stringify({
+      providerInstanceId: "dim",
+      status: "ready",
+      models: [
+        {
+          slug: "dim/flash",
+          name: "Flash",
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "thought_level",
+                role: "reasoning",
+                type: "select",
+                options: [{ id: "auto" }],
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  );
+  const config = testConfig(dir, {
+    adapter: "t3",
+    t3Home: home,
+    t3Provider: "dim",
+    t3Model: "dim/flash",
+    modelFast: "dim/flash",
+    port: 0,
+    host: "127.0.0.1",
+    authToken: "http-fallback-token",
+  });
+  const db = openDb(config.dbPath);
+  const server = await startServer({ db, config, daemon: null, leader: null, logger: quiet });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.port}/api/tasks`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${config.authToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        title: "light artifact",
+        brief: "create a small artifact",
+        category: "light",
+        artifactPath: "out.txt",
+        adapter: "t3",
+        projectPath: dir,
+      }),
+    });
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.equal(body.task.effort, "auto");
+    assert.equal(body.task.target_source, "fallback");
   } finally {
     await server.close();
     db.close();
@@ -4248,6 +4562,52 @@ test("schema version is recorded and migrations are idempotent", () => {
     assert.equal(getTask(reopened, "tsk_missing"), null);
     const rows = reopened.prepare("SELECT title FROM tasks").all();
     assert.ok(rows.some((row) => row.title === "schema survival"));
+  } finally {
+    reopened.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("v7 ledger gains workspace columns without losing tasks", () => {
+  const dir = tempDir();
+  const file = path.join(dir, "ledger.db");
+  let db = openDb(file);
+  try {
+    addTask(db, {
+      title: "pre-upgrade task",
+      brief: "survive v8",
+      projectPath: dir,
+      adapter: "mock",
+    });
+    for (const column of [
+      "category",
+      "workspace_mode",
+      "workspace_kind",
+      "workspace_path",
+      "workspace_base",
+      "workspace_branch",
+      "workspace_dirty",
+      "workspace_snapshot",
+      "workspace_note",
+    ]) {
+      db.exec(`ALTER TABLE tasks DROP COLUMN ${column}`);
+    }
+    db.exec("PRAGMA user_version = 7");
+  } finally {
+    db.close();
+  }
+  const reopened = openDb(file);
+  try {
+    assert.equal(schemaVersion(reopened), SCHEMA_VERSION);
+    const columns = new Set(
+      reopened.prepare("PRAGMA table_info(tasks)").all().map((row) => row.name),
+    );
+    assert.ok(columns.has("workspace_mode"));
+    assert.ok(columns.has("workspace_dirty"));
+    assert.equal(
+      reopened.prepare("SELECT title FROM tasks").get().title,
+      "pre-upgrade task",
+    );
   } finally {
     reopened.close();
     fs.rmSync(dir, { recursive: true, force: true });

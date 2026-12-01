@@ -66,13 +66,13 @@ the worker project filter.
 
 ## Worktree behavior
 
-Today the T3 adapter follows `t3Worktree`; artifact/diff contracts force the main
-checkout so the contract can be checked against `project_path`. That is a
-limitation, not the target design.
+Foreman now applies a control-plane workspace policy before starting a T3
+thread: code tasks use isolated worktrees, dirty main checkouts use an untouched
+snapshot worktree, and read-only tasks stay in the main checkout. Artifact/diff
+contracts and review checks use the recorded workspace.
 
-The target is a control-plane workspace policy: code tasks use isolated
-worktrees, dirty main checkouts use an untouched snapshot worktree, and
-artifact/diff/review checks use the recorded workspace. See
+`workspaceMode` is `auto` (default), `always`, or `never`; per-task
+`--workspace` overrides it. `t3Worktree` remains a compatibility alias. See
 [workspace isolation](workspaces.md) for the decision matrix, snapshot approach,
 failure modes, and acceptance tests.
 

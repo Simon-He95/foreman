@@ -23,14 +23,18 @@ worker 线程只是执行细节，你不需要逐个打开。
 Foreman 补的是你和编码 Agent UI 之间的运维层：
 
 - **一个主会话**：长存活的主会话是唯一入口，接新需求、推动队列、在一个对话里汇总整个集群。
+- **主 Run 可以是更轻的模型**：主 Run 是 dispatcher / task compiler，不是 worker；workspace、路由、完成契约和验收由确定性控制面完成，深度工作交给强 worker。详见 [主 Run 合同](docs/main-run.md)。
 - **所有细节都能问主会话**：完成结果、失败原因、产物和事件轨迹都在账本里；主会话按需查询，用户不需要打开每个任务 thread。
 - **首启一键绑定**：未绑定主会话时，Dashboard 会检查 T3，并可一键创建/绑定主控，不需要手工拼命令。
 - **持久账本**：任务、租约、attempt、事件、inbox、对话全部落 SQLite；进程重启不会忘记谁在跑。
 - **租约而不是猜测**：worker 静默不等于完成；心跳丢失会重新排队或失败。
-- **完成推送**：终态进入 inbox 并唤醒 leader，不用反复问“跑完没有”。
+- **完成推送**：终态进入 inbox 并唤醒 leader；你会收到一条开始消息和一条最终回执，不需要守 thread。
 - **唯一答案**：计数和任务摘要统一由 `buildStateCard()` 生成，leader、面板、API、通知共用。
 - **完成契约**：可选 token、非空 artifact、内容标记或 git diff，避免“回复了 DONE 但没干活”。
+- **工作区隔离**：代码任务默认走独立 worktree；未提交改动会生成不触碰主 checkout 的快照；只读任务留在主 checkout。详见 [工作区隔离](docs/workspaces.md)。
 - **验收闭环**：真实 T3 任务默认会跑一轮独立验收；通过才 `done`，失败或需要主观判断时只留下一个 `blocked` 任务和结论，不需要你逐个打开 thread。详见 [验收门](docs/review-gate.md)。
+- **一次任务一张回执**：主会话收到紧凑的结果、验收结论、工作区和 review 证据；完整 review 明细留在账本里，按需查询。从请求到通知的完整路径见 [交付流程](docs/delivery-flow.md)。
+- **验收不重复劳动**：验收会先把用户验收标准、`AGENTS.md`/项目策略和测试门槛合并成一张标准表；当前工作区上新鲜的定向证据直接复用，默认不重跑整套测试。详见 [验收去重](docs/review-gate.md#acceptance-precedence-and-deduplication)。
 - **可选的 T3 Lineage**：子任务可以在 T3 的 Lineage 里查看，方便调试；但“一个会话”体验不依赖逐个打开 thread。
 
 ### 为什么是一个会话
@@ -346,7 +350,9 @@ thread id reattach。关掉 T3 则 worker thread 也会消失。macOS 需要 24/
 真实 T3 任务默认会经过独立验收：reviewer 拿到 brief、`--accept` 标准、
 worker 结果和 worker worktree，输出 `pass`、`fail` 或 `needs_human`。通过才
 完成；失败或需要人工判断时，只留下一个 `blocked` 任务和简短的验收结论。
-验收子任务不进入用户任务列表，但完整保留在账本里供审计。
+验收子任务不进入用户任务列表，但完整保留在账本里供审计。验收会把用户标准、
+项目策略和测试门槛合并成一张表；当前工作区上新鲜的定向证据直接复用，默认不重跑
+整套测试。
 
 ```bash
 foreman add "修复 flaky login 测试" \
@@ -358,6 +364,44 @@ foreman add "修复 flaky login 测试" \
 `reviewMode=off|auto|always` 控制，`auto` 默认只验收 T3 任务。reviewer 的
 provider/model 可用 `reviewProvider` / `reviewModel` / `reviewEffort` 固定。
 详见 [验收门](docs/review-gate.md)。
+
+## 一次任务到底发生了什么
+
+```text
+用户在主会话里说：修复过期会话跳转
+        ↓
+leader 生成 add_task：title + brief + acceptance + category
+        ↓
+SQLite queued → daemon 领取
+        ↓
+检查工作区：clean HEAD / dirty snapshot / read-only main
+        ↓
+T3 worker 在隔离工作区执行
+        ↓
+completion contract（token / artifact / diff）
+        ↓
+独立 review thread：标准去重 + 证据复用 + 补缺检查
+        ↓
+pass → done；fail / needs_human → blocked
+        ↓
+inbox + 一条最终回执 → 主会话
+```
+
+主会话只收到开始消息和最终回执；worker thread、review thread、事件详情都在
+账本里，需要时直接问主会话。一次真实回执示例：
+
+```text
+📣 Foreman：✅ 验收通过：Fix expired-session redirect（tsk_...）
+结果：DONE
+验收摘要：过期会话回到登录页；有效会话回到原页面；改动只涉及 auth 和测试。
+验收：pass · 复用 1 项 · 新跑 2 项 · 跳过 1 项
+工作区：隔离 worktree（dirty snapshot；主 checkout 未动）
+验收线程：tsk_...
+需要完整过程或细节，直接在主会话里问 Foreman。
+```
+
+完整流程图、失败/人工判断分支、实际 dogfood 记录和通知模板见
+[交付流程](docs/delivery-flow.md)。
 
 ## 模型与 effort
 
@@ -395,6 +439,8 @@ provider/model/effort/project，按 T3 catalog 快照校验路由，可为
 - [文档索引](docs/README.md)
 - [快速开始](docs/quickstart.md)
 - [核心概念](docs/concepts.md)
+- [主 Run](docs/main-run.md)
+- [交付流程](docs/delivery-flow.md)
 - [验收门](docs/review-gate.md)
 - [工作区隔离](docs/workspaces.md)
 - [配置](docs/configuration.md)
@@ -422,7 +468,7 @@ Foreman 是本地优先、但权限很高的软件：它能启动会改代码、
 
 ## 状态
 
-Foreman 目前是 **1.7.x**。账本、租约、重试、完成契约、mock/T3 adapter、
+Foreman 目前是 **1.8.x**。账本、租约、重试、完成契约、mock/T3 adapter、
 面板、worker 模式、全局默认配置和原生 Lineage 均已实现并有测试覆盖；
 真实 T3 + DimAgent 路径已在维护者机器上端到端验证。
 

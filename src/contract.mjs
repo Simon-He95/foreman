@@ -62,7 +62,7 @@ export function verifyContract(task, outcome) {
   }
 
   if (artifact) {
-    const root = path.resolve(task.project_path);
+    const root = path.resolve(task.workspace_path || task.project_path);
     const file = path.resolve(root, artifact);
     if (!inside(root, file)) {
       return {
@@ -133,9 +133,10 @@ export function verifyContract(task, outcome) {
   }
 
   if (requireDiff) {
+    const workspace = task.workspace_path || task.project_path;
     const status = spawnSync(
       "git",
-      ["-C", task.project_path, "status", "--porcelain"],
+      ["-C", workspace, "status", "--porcelain"],
       { encoding: "utf8", timeout: 5000 },
     );
     const ok = status.status === 0 && Boolean(status.stdout.trim());
@@ -143,7 +144,7 @@ export function verifyContract(task, outcome) {
     if (!ok) {
       return {
         ok: false,
-        reason: "no git diff/untracked change in the project",
+        reason: "no git diff/untracked change in the workspace",
         checks,
       };
     }

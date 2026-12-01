@@ -44,6 +44,15 @@ CREATE TABLE IF NOT EXISTS tasks (
   project_id TEXT,
   project_path TEXT NOT NULL,
   project_key TEXT,
+  category TEXT,
+  workspace_mode TEXT,
+  workspace_kind TEXT,
+  workspace_path TEXT,
+  workspace_base TEXT,
+  workspace_branch TEXT,
+  workspace_dirty INTEGER NOT NULL DEFAULT 0,
+  workspace_snapshot TEXT,
+  workspace_note TEXT,
   worker_id TEXT,
   attempt_id TEXT,
   permission_mode TEXT,
@@ -145,6 +154,15 @@ const TASK_FIELDS = new Set([
   "project_id",
   "project_path",
   "project_key",
+  "category",
+  "workspace_mode",
+  "workspace_kind",
+  "workspace_path",
+  "workspace_base",
+  "workspace_branch",
+  "workspace_dirty",
+  "workspace_snapshot",
+  "workspace_note",
   "worker_id",
   "attempt_id",
   "permission_mode",
@@ -192,7 +210,7 @@ function ensureColumn(db, table, column, definition) {
   }
 }
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 // Additive migrations only. The schema is created with CREATE IF NOT EXISTS,
 // then each migration brings older ledgers up to the current shape. Never
@@ -276,6 +294,24 @@ const MIGRATIONS = [
       db.exec(
         "CREATE INDEX IF NOT EXISTS idx_tasks_review_of ON tasks(review_of)",
       );
+    },
+  },
+  {
+    version: 8,
+    up(db) {
+      for (const [column, definition] of [
+        ["category", "TEXT"],
+        ["workspace_mode", "TEXT"],
+        ["workspace_kind", "TEXT"],
+        ["workspace_path", "TEXT"],
+        ["workspace_base", "TEXT"],
+        ["workspace_branch", "TEXT"],
+        ["workspace_dirty", "INTEGER NOT NULL DEFAULT 0"],
+        ["workspace_snapshot", "TEXT"],
+        ["workspace_note", "TEXT"],
+      ]) {
+        ensureColumn(db, "tasks", column, definition);
+      }
     },
   },
 ];
@@ -670,6 +706,31 @@ export function addTask(db, input) {
   const worktreeBranch = input.worktreeBranch
     ? String(input.worktreeBranch).trim().slice(0, 300)
     : null;
+  const category = input.category
+    ? String(input.category).trim().slice(0, 40)
+    : null;
+  const workspaceMode = input.workspaceMode
+    ? String(input.workspaceMode).trim().slice(0, 20)
+    : null;
+  const workspaceKind = input.workspaceKind
+    ? String(input.workspaceKind).trim().slice(0, 40)
+    : null;
+  const workspacePath = input.workspacePath
+    ? String(input.workspacePath).trim().slice(0, 1000)
+    : null;
+  const workspaceBase = input.workspaceBase
+    ? String(input.workspaceBase).trim().slice(0, 500)
+    : null;
+  const workspaceBranch = input.workspaceBranch
+    ? String(input.workspaceBranch).trim().slice(0, 300)
+    : null;
+  const workspaceDirty = input.workspaceDirty ? 1 : 0;
+  const workspaceSnapshot = input.workspaceSnapshot
+    ? String(input.workspaceSnapshot).trim().slice(0, 500)
+    : null;
+  const workspaceNote = input.workspaceNote
+    ? String(input.workspaceNote).slice(0, 4000)
+    : null;
   if (idempotencyKey) {
     const existing = findTaskByIdempotencyKey(db, projectKey, idempotencyKey);
     if (existing) {
@@ -690,15 +751,18 @@ export function addTask(db, input) {
     db.prepare(
       `INSERT INTO tasks
         (id, parent_id, master_thread_id, idempotency_key, title, brief, status, priority, adapter, project_id,
-         project_path, project_key, worker_id, permission_mode, provider, model, effort, target_json,
+         project_path, project_key, category, workspace_mode, workspace_kind, workspace_path,
+         workspace_base, workspace_branch, workspace_dirty, workspace_snapshot, workspace_note,
+         worker_id, permission_mode, provider, model, effort, target_json,
          catalog_revision, target_source, reasoning_option, reasoning_value, completion_token, artifact_path,
          artifact_contains, require_diff, acceptance, review_mode, review_of, review_state,
          review_verdict, review_summary, review_result, review_task_id, review_thread_id,
          worktree_path, worktree_branch, thread_id, attempts, max_attempts,
          lease_until, not_before, heartbeat_at, last_polled_at, result, error,
          created_at, updated_at, started_at, finished_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?,
-               NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, NULL, NULL)`,
+       VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+               ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, NULL, NULL, NULL, NULL, NULL,
+               NULL, ?, ?, NULL, NULL)`,
     ).run(
       id,
       input.parentId ?? null,
@@ -711,6 +775,15 @@ export function addTask(db, input) {
       input.projectId ?? null,
       projectPath,
       projectKey,
+      category,
+      workspaceMode,
+      workspaceKind,
+      workspacePath,
+      workspaceBase,
+      workspaceBranch,
+      workspaceDirty,
+      workspaceSnapshot,
+      workspaceNote,
       input.workerId ?? null,
       input.permissionMode ?? null,
       provider,

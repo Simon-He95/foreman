@@ -18,6 +18,43 @@ creating a new “leader turn” thread every message. Other leader backends
 A thread with provider `dim`, `codex`, or `claude` is a worker/chat thread and
 will do work directly. It is not the Foreman master.
 
+## Master is a dispatcher, not a worker
+
+The master Run's job is deliberately narrow:
+
+- understand the requested outcome and the constraints the user stated;
+- decide whether it has enough information or should ask one clarifying question;
+- create a task with a brief, an optional acceptance statement, priority, and a
+  target/route;
+- later report the bounded receipt or ask the ledger for one task's details.
+
+It does **not** design the solution, explore the repository, or write the code.
+Those are worker responsibilities. The control plane also does not leave safety
+to the master model: workspace selection, target preflight, completion
+contracts, independent review, and state transitions are deterministic daemon
+code.
+
+That makes a cheaper main model plausible: the model is choosing among a small
+action schema, while Foreman supplies the ledger, routing, policy, and evidence.
+See [Main Run](main-run.md) for the task contract, context budget, and model
+evaluation matrix.
+It does not make *any* small model sufficient. The master still needs reliable
+instruction following to extract intent, avoid inventing acceptance criteria,
+avoid duplicate or unsafe actions, and know when to ask instead of dispatching.
+For ambiguous, high-risk, or multi-constraint requests, use a stronger master
+and/or a human gate. A weak master that writes a vague brief or wrong acceptance
+criterion can waste a strong worker and mislead the reviewer.
+
+The intended split is:
+
+| Main Run | Worker | Control plane |
+| --- | --- | --- |
+| Goal, scope, acceptance, dispatch | Explore, design, implement, test | Queue, routing, workspace, contracts, review, ledger |
+
+When the main Run lacks information, the correct action is a short clarification
+or a bounded research task — not asking the main model to simulate the whole
+project in its own context.
+
 ## Control plane
 
 `src/cli.mjs up` starts:
