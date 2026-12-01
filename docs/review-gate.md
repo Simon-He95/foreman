@@ -189,10 +189,15 @@ requested.
 `reviewMode`:
 
 - `off` — never auto-review;
-- `auto` — review T3 tasks that are code changes, artifact/diff work, have
-  explicit acceptance criteria, or match a high-risk operation; simple issue
-  creation / lookup / one-shot external action skips review;
+- `auto` — review T3 tasks that are code changes, use an isolated worktree for
+  code, have artifact/diff work, have explicit acceptance criteria, or match a
+  high-risk operation; simple issue creation / lookup / one-shot external action
+  skips review;
 - `always` — review every task, including mock tasks.
+
+An external issue/message action remains skipped even if workspace isolation
+created a worktree for it; the worktree is not by itself evidence of a code
+change. Explicit acceptance and high-risk keywords still take precedence.
 
 `reviewProvider` / `reviewModel` / `reviewEffort` pin the reviewer. When omitted,
 the worker target is reused. For high-risk work, point the reviewer at a

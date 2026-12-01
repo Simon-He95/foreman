@@ -468,8 +468,11 @@ async function delegatePendingTasks(applied, session) {
         threadLink: webLink,
         childRunId: child.childRunId || null,
       });
+      if (!imported.task?.id) {
+        throw new Error("task import did not return a task id");
+      }
       results.push({
-        taskId: imported.task?.id || task.id,
+        taskId: imported.task.id,
         link: webLink,
         messageLink,
         fallback: false,
@@ -488,8 +491,11 @@ async function delegatePendingTasks(applied, session) {
           ...fallbackTask,
           projectPath: task.projectPath,
         });
+        if (!fallback.task?.id) {
+          throw new Error("fallback dispatch did not return a task id");
+        }
         results.push({
-          taskId: fallback.task?.id,
+          taskId: fallback.task.id,
           link: fallback.task?.thread_link || null,
           fallback: true,
           reason: error.message,
@@ -505,12 +511,32 @@ async function delegatePendingTasks(applied, session) {
   return results;
 }
 
+function taskReceiptIds(applied, delegated) {
+  const ids = [];
+  for (const entry of Array.isArray(applied) ? applied : []) {
+    if (
+      entry?.type === "add_task" &&
+      entry.ok === true &&
+      !entry.pending &&
+      entry.taskId
+    ) {
+      ids.push(String(entry.taskId));
+    }
+  }
+  for (const entry of Array.isArray(delegated) ? delegated : []) {
+    if (!entry?.error && entry?.taskId) ids.push(String(entry.taskId));
+  }
+  return [...new Set(ids)];
+}
+
 async function askForeman(
   message,
   { delegateTasks = false, leader = null, masterProject = null } = {},
 ) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 130000);
+  const requestTimeoutMs =
+    Math.max(30000, Number(config.leaderTimeoutMs) || 120000) + 10000;
+  const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
   try {
     const headers = { "content-type": "application/json" };
     if (token) headers.authorization = `Bearer ${token}`;
@@ -549,6 +575,13 @@ async function askForeman(
       reply: out || "(Foreman 没有返回内容)",
       applied,
     };
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw new Error(
+        `Foreman request timed out after ${requestTimeoutMs}ms; check leaderTimeoutMs and the control plane`,
+      );
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }
@@ -719,9 +752,7 @@ async function handle(message) {
       const delegated = await delegatePendingTasks(result.applied, session);
       let answer = result.reply;
       const applied = Array.isArray(result.applied) ? result.applied : [];
-      const confirmedTasks = applied.filter(
-        (entry) => entry?.type === "add_task" && entry?.ok === true && entry?.taskId,
-      );
+      const confirmedTaskIds = taskReceiptIds(applied, delegated);
       const failedActions = applied.filter(
         (entry) => entry?.type === "add_task" && entry?.ok === false,
       );
@@ -730,7 +761,7 @@ async function handle(message) {
         answer += `\n\n子任务线程：\n${links
           .map(
             (entry) =>
-              `- ${entry.fallback ? "（回退到顶层）" : ""}${entry.messageLink || entry.link}`,
+              `- ${entry.fallback ? "（回退到顶层）" : ""}${entry.link || entry.messageLink}`,
           )
           .join("\n")}`;
       }
@@ -744,10 +775,8 @@ async function handle(message) {
           .map((entry) => `${entry.taskId || "task"}: ${entry.error}`)
           .join("；")}`;
       }
-      if (confirmedTasks.length) {
-        answer += `\n\n已创建任务：${confirmedTasks
-          .map((entry) => entry.taskId)
-          .join("、")}`;
+      if (confirmedTaskIds.length) {
+        answer += `\n\n已创建任务：${confirmedTaskIds.join("、")}`;
       }
       if (failedActions.length) {
         answer += `\n\n派发失败：${failedActions
@@ -759,7 +788,7 @@ async function handle(message) {
       );
       if (
         claimedDispatch &&
-        confirmedTasks.length === 0 &&
+        confirmedTaskIds.length === 0 &&
         delegated.length === 0
       ) {
         answer += "\n\n⚠️ 没有收到任务创建确认；本次请求没有被派发。请检查主控项目是否在 allowedProjectRoots 内，或重试。";

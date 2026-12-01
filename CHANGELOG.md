@@ -24,7 +24,9 @@ All notable changes to Foreman are documented here. The format follows
   checks for audit.
 - `reviewMode: auto` is risk-scoped: code/artifact/acceptance/high-risk T3 tasks
   get review; simple issue creation or read-only work finishes on worker and
-  contract evidence, with a `review_skipped` reason in the ledger.
+  contract evidence, with a `review_skipped` reason in the ledger. An external
+  issue/message action is not promoted to review merely because workspace
+  isolation created a worktree for it.
 - Delivery flow documentation with an end-to-end task walkthrough, workspace and
   review branches, and the exact master notification receipts.
 - Main Run product contract: dispatcher-only responsibilities, bounded context,
@@ -39,10 +41,11 @@ All notable changes to Foreman are documented here. The format follows
   existing `t3Worktree:false` configs still load as `workspaceMode:auto`.
   Schema v8 adds the workspace columns to an existing v7 ledger without losing
   tasks.
-- Truthful master dispatch: ACP replies include confirmed task ids, show
-  `派发失败` for rejected actions, warn when the leader claims dispatch without
-  a task, reject out-of-root master projects, and warn that recurring polling
-  belongs to T3 Workflows or an external scheduler.
+- Truthful master dispatch: ACP replies include confirmed task ids (including
+  imported T3 delegated tasks and top-level fallbacks), show `派发失败` for
+  rejected actions, warn when the leader claims dispatch without a task, reject
+  out-of-root master projects on both new and stored bindings, and warn that
+  recurring polling belongs to T3 Workflows or an external scheduler.
 - Start and final master notifications now include the workspace, review evidence
   counts, duration, and review task id; the dashboard exposes the same review
   evidence counts. `notifyDetail: "compact"` (default) keeps the main Run

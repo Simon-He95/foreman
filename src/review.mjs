@@ -13,6 +13,15 @@ export function normalizeReviewMode(value, fallback = "auto") {
  */
 const REVIEW_RISK_PATTERN =
   /(merge|deploy|release|migrat|security|auth|delete|destructive|production|force.?push|approve|payment|credential|permission)/i;
+const EXTERNAL_ACTION_PATTERN =
+  /(issue|ticket|pull request|merge request|message|email|comment|reply|send|slack|discord|notify|webhook|工单|消息|邮件|评论|回复|发送|通知)/i;
+const CODE_CHANGE_PATTERN =
+  /(code|source|repository|repo|file|test|diff|commit|branch|patch|fix|implement|refactor|write|edit|modify|delete|remove|rename|move|migrate|代码|源码|仓库|文件|测试|修复|实现|重构|写入|修改|删除|移除|重命名|移动|迁移)/i;
+
+function externalOnly(task) {
+  const text = `${task.title || ""} ${task.brief || ""}`;
+  return EXTERNAL_ACTION_PATTERN.test(text) && !CODE_CHANGE_PATTERN.test(text);
+}
 
 /**
  * Explain whether a task gets a second model pass.
@@ -45,6 +54,9 @@ export function reviewDecision(task, config = {}) {
   }
   if (task.category === "coding") {
     return { review: true, reason: "code change" };
+  }
+  if (task.workspace_kind === "worktree" && !externalOnly(task)) {
+    return { review: true, reason: "isolated worktree change" };
   }
   if (Number(task.require_diff || 0) === 1) {
     return { review: true, reason: "diff contract" };

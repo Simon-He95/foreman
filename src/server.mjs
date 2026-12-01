@@ -1117,6 +1117,12 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
             String(body.masterProject).slice(0, 1000),
           );
           if (masterThreadId) setMasterProject(db, masterThreadId, masterProject);
+        } else if (masterThreadId) {
+          // Existing bindings are still untrusted input on every request. An
+          // old/deleted checkout must not become a dispatch escape hatch merely
+          // because the client omitted masterProject this time.
+          const stored = getMasterProject(db, masterThreadId);
+          if (stored) masterProject = resolveProjectPath(config, stored);
         }
         let leaderOverride =
           body.leader && typeof body.leader === "object"

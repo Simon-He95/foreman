@@ -120,6 +120,17 @@ cancel the Foreman task again. A terminal or already-missing thread can still be
 cancelled immediately. Set `t3Url` / `FOREMAN_T3_URL` if the T3 server is not
 the default local desktop runtime.
 
+## The master says `dima timed out after 120000ms`
+
+That is a leader-backend timeout, not proof that a task was created. Foreman
+returns a rule-based status report and does not invent tasks. Check the ledger
+with `foreman status`; if the request should be retried, use a faster/stronger
+leader model or raise `leaderTimeoutMs` / `FOREMAN_LEADER_TIMEOUT_MS` (the ACP
+bridge waits for that timeout plus 10 seconds). The ACP surface also appends a
+“没有收到任务创建确认” warning when a prose dispatch
+claim has no confirmed task id. A slow `dima` turn must not be treated as a
+worker failure.
+
 ## A task is `blocked` with “completion token was not a standalone line”
 
 The worker did not print the token on its own line. Foreman appends an

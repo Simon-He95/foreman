@@ -38,6 +38,7 @@ import {
   recentChat,
   recentEvents,
   setMasterFc,
+  setMasterProject,
   searchTasks,
   setMeta,
   setWorkerStatus,
@@ -2148,6 +2149,32 @@ test("dim leader backend runs dim exec and applies actions", async () => {
   }
 });
 
+test("leader timeout falls back to rule and never fabricates a task", async () => {
+  const dir = tempDir();
+  const fakeDim = path.join(dir, "slow-dim.sh");
+  fs.writeFileSync(fakeDim, "#!/bin/sh\nsleep 5\nprintf '%s\n' '{\"reply\":\"late\",\"actions\":[]}'\n", {
+    mode: 0o755,
+  });
+  const config = testConfig(dir, {
+    leaderMode: "dim",
+    leaderTimeoutMs: 50,
+    dimBin: fakeDim,
+  });
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const result = await leader.turn({ message: "现在什么情况？" });
+    assert.equal(result.fallback, true);
+    assert.equal(result.applied.length, 0);
+    assert.match(result.reply, /leader 调用失败/);
+    assert.match(result.reply, /timed out after 50ms/);
+    assert.equal(searchTasks(db, "现在什么情况？").length, 0);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("master session creation binds one T3 thread and stores its FC", async () => {
   const dir = tempDir();
   const fakeT3 = path.join(ROOT, "test", "fixtures", "fake-t3-master.mjs");
@@ -3698,6 +3725,17 @@ test("HTTP API requires a token and enforces project roots", async () => {
       }),
     });
     assert.equal(masterOutside.status, 403);
+
+    setMasterProject(db, "mcp:stored-outside", outside);
+    const storedOutside = await fetch(`${base}/api/ask`, {
+      method: "POST",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({
+        message: "status",
+        masterThreadId: "mcp:stored-outside",
+      }),
+    });
+    assert.equal(storedOutside.status, 403);
   } finally {
     server.server.closeAllConnections?.();
     await server.close();
@@ -3966,6 +4004,193 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
     child.kill();
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(acpDir, { recursive: true, force: true });
+  }
+});
+
+test("ACP delegation returns imported task ids and does not lose pending tasks", async () => {
+  const dir = tempDir();
+  const dataDir = path.join(dir, "data");
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, "access-token"), "delegate-token\n");
+  const configPath = path.join(dir, "foreman.config.json");
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      dataDir: "./data",
+      port: 1,
+      leaderMode: "rule",
+      leaderChoices: [{ provider: "smoke", model: "smoke-model" }],
+    }),
+  );
+  let askBody = null;
+  let importBody = null;
+  const control = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+    });
+    req.on("end", () => {
+      if (req.method === "POST" && req.url === "/api/ask") {
+        askBody = JSON.parse(body || "{}");
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            reply: "已派任务",
+            applied: [
+              {
+                type: "add_task",
+                ok: true,
+                pending: true,
+                task: {
+                  id: "pending:delegated",
+                  title: "跨项目任务",
+                  brief: "delegate through T3",
+                  projectPath: dir,
+                },
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      if (req.method === "POST" && req.url === "/api/tasks/import") {
+        importBody = JSON.parse(body || "{}");
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true, task: { id: "tsk_delegated" } }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+  });
+  const mcp = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+    });
+    req.on("end", () => {
+      const payload = JSON.parse(body || "{}");
+      if (payload.method === "initialize") {
+        res.writeHead(200, {
+          "content-type": "application/json",
+          "mcp-session-id": "mcp-session-1",
+        });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: payload.id,
+            result: { protocolVersion: "2025-06-18", capabilities: {} },
+          }),
+        );
+        return;
+      }
+      if (payload.method === "tools/call") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: payload.id,
+            result: {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    childThreadId: "child-1",
+                    link: "https://app.t3.codes/threads/project/child-1",
+                  }),
+                },
+              ],
+            },
+          }),
+        );
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", result: {} }));
+    });
+  });
+  await new Promise((resolve) => control.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => mcp.listen(0, "127.0.0.1", resolve));
+  const controlPort = control.address().port;
+  const mcpPort = mcp.address().port;
+  const child = spawn(
+    process.execPath,
+    [path.join(ROOT, "tools", "foreman-acp-agent.mjs")],
+    {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        FOREMAN_CONFIG: configPath,
+        FOREMAN_CONTROL_URL: `http://127.0.0.1:${controlPort}`,
+        T3_ACP_MCP_ENDPOINT: `http://127.0.0.1:${mcpPort}/mcp`,
+      },
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
+  let buffer = "";
+  const messages = [];
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("ACP delegation timeout")), 10000);
+      child.stdout.on("data", (chunk) => {
+        buffer += chunk;
+        for (;;) {
+          const index = buffer.indexOf("\n");
+          if (index < 0) break;
+          const line = buffer.slice(0, index).trim();
+          buffer = buffer.slice(index + 1);
+          if (!line) continue;
+          const message = JSON.parse(line);
+          messages.push(message);
+          if (message.id === 1) {
+            child.stdin.write(
+              `${JSON.stringify({
+                jsonrpc: "2.0",
+                id: 2,
+                method: "session/new",
+                params: { cwd: dir },
+              })}\n`,
+            );
+          }
+          if (message.id === 2) {
+            child.stdin.write(
+              `${JSON.stringify({
+                jsonrpc: "2.0",
+                id: 3,
+                method: "session/prompt",
+                params: {
+                  sessionId: message.result.sessionId,
+                  prompt: [{ type: "text", text: "创建任务：跨项目任务" }],
+                },
+              })}\n`,
+            );
+          }
+          if (message.id === 3) {
+            clearTimeout(timer);
+            resolve(messages);
+          }
+        }
+      });
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`,
+      );
+    });
+    assert.equal(askBody.delegateTasks, true);
+    assert.equal(importBody.threadId, "child-1");
+    const update = result
+      .filter((message) => message.method === "session/update")
+      .map((message) => message.params.update.content?.text || "")
+      .join("\n");
+    assert.match(update, /已创建任务：tsk_delegated/);
+    assert.match(update, /子任务线程/);
+    assert.match(update, /app\.t3\.codes/);
+    assert.doesNotMatch(update, /没有收到任务创建确认/);
+  } finally {
+    child.kill();
+    await new Promise((resolve) => control.close(resolve));
+    await new Promise((resolve) => mcp.close(resolve));
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

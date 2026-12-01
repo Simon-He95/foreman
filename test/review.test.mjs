@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildReviewBrief, parseReviewResult } from "../src/review.mjs";
+import {
+  buildReviewBrief,
+  parseReviewResult,
+  reviewDecision,
+} from "../src/review.mjs";
 
 test("review brief defines acceptance precedence and a deduplication budget", () => {
   const brief = buildReviewBrief({
@@ -92,4 +96,52 @@ test("review result downgrades a pass with a blocker and normalizes missing chec
   assert.equal(parsed.verdict, "needs_human");
   assert.equal(parsed.criteria[0].source, "none");
   assert.deepEqual(parsed.checks, { reused: [], run: [], skipped: [] });
+});
+
+test("auto review skips simple T3 work but reviews mutating worktrees", () => {
+  const simple = reviewDecision(
+    {
+      adapter: "t3",
+      title: "lookup issue",
+      brief: "Read the issue and return its URL",
+      category: "light",
+      workspace_kind: "main",
+    },
+    { reviewMode: "auto" },
+  );
+  assert.equal(simple.review, false);
+  assert.match(simple.reason, /simple T3 task/);
+
+  const worktree = reviewDecision(
+    {
+      adapter: "t3",
+      title: "rename label",
+      brief: "Change the label",
+      category: "light",
+      workspace_kind: "worktree",
+    },
+    { reviewMode: "auto" },
+  );
+  assert.equal(worktree.review, true);
+  assert.match(worktree.reason, /worktree/);
+
+  const external = reviewDecision(
+    {
+      adapter: "t3",
+      title: "create one issue",
+      brief: "Create the issue and return its URL",
+      category: "light",
+      workspace_kind: "worktree",
+    },
+    { reviewMode: "auto" },
+  );
+  assert.equal(external.review, false);
+  assert.match(external.reason, /simple T3 task/);
+
+  const coding = reviewDecision(
+    { adapter: "t3", title: "fix", brief: "fix it", category: "coding" },
+    { reviewMode: "auto" },
+  );
+  assert.equal(coding.review, true);
+  assert.match(coding.reason, /code change/);
 });
