@@ -32,6 +32,12 @@ All notable changes to Foreman are documented here. The format follows
 - Main Run product contract: dispatcher-only responsibilities, bounded context,
   optional acceptance from the leader, a shorter operating prompt, and
   model-evaluation guidance for cheaper main models.
+- Compact main Run prompt: the leader receives a compact state card (4 rows
+  per active/recent section), 4 recent events, and 6 chat lines; detailed task
+  results stay behind lookup. Static prompt duplication for routes and
+  scheduling was removed. A recurring-monitoring action is rejected by the
+  control plane with a T3 Workflow / external scheduler error instead of
+  creating a fake long-lived task.
 - Deterministic task-contract and routing hardening: `add_task` requires a
   meaningful brief; artifact/mutating briefs are isolated even when a cheap
   dispatcher labels them `light`; unsupported tier-default effort falls back to

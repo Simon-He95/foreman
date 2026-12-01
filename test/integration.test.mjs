@@ -2149,6 +2149,73 @@ test("dim leader backend runs dim exec and applies actions", async () => {
   }
 });
 
+test("leader prompt stays compact with a populated ledger", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, { reviewMode: "auto" });
+  const db = openDb(config.dbPath);
+  try {
+    for (let index = 0; index < 16; index += 1) {
+      const task = addTask(db, {
+        title: `completed task ${index}`,
+        brief: `brief ${index}`,
+        adapter: "mock",
+        projectPath: dir,
+      });
+      updateTask(db, task.id, {
+        status: "done",
+        result: `long result ${index} `.repeat(40),
+        finished_at: Date.now(),
+      });
+    }
+    const leader = new Leader({ db, config, logger: quiet });
+    const prompt = leader.buildPrompt({
+      message: "现在什么情况？",
+      trigger: "user",
+      events: [],
+    });
+    assert.ok(prompt.length < 7000, `compact leader prompt grew to ${prompt.length}`);
+    assert.match(prompt, /【状态】/);
+    assert.match(prompt, /【最近对话/);
+    assert.match(prompt, /【输出合同】/);
+    assert.doesNotMatch(prompt, /long result/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("leader rejects recurring monitor actions instead of creating a task", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const applied = await leader.applyActions([
+      {
+        type: "add_task",
+        title: "持续监看 GitLab MR !2419",
+        brief: "每 5 分钟检查一次评论和 pipeline，发现 approve 就合并",
+      },
+    ]);
+    assert.equal(applied.length, 1);
+    assert.equal(applied[0].ok, false);
+    assert.match(applied[0].error, /recurring monitoring/);
+    assert.equal(searchTasks(db, "持续监看").length, 0);
+
+    const normal = await leader.applyActions([
+      {
+        type: "add_task",
+        title: "修复持续集成流水线",
+        brief: "修复一个 CI 脚本错误，不要创建周期任务",
+      },
+    ]);
+    assert.equal(normal[0].ok, true);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("leader timeout falls back to rule and never fabricates a task", async () => {
   const dir = tempDir();
   const fakeDim = path.join(dir, "slow-dim.sh");

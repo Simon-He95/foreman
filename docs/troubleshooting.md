@@ -69,8 +69,10 @@ New ACP replies include confirmed task ids and show `派发失败` or
 an out-of-root master is rejected before it can dispatch work.
 
 If the request is periodic (“every 5 minutes”, “long-term monitor”, “poll”),
-use T3 Workflows or an external scheduler. Foreman does not promise recurring
-polling from a one-off task.
+use T3 Workflows or an external scheduler. The leader rejects an `add_task`
+whose title/brief is recurring monitoring with a non-retryable action error;
+Foreman does not create a fake long-lived task. A one-time check can still be
+dispatched when the request explicitly asks for it.
 
 ## No completion notification
 

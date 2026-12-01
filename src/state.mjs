@@ -254,6 +254,86 @@ export function buildStateCard(
   return lines.join("\n");
 }
 
+export function buildLeaderStateCard(
+  db,
+  config,
+  { masterThreadId = null, masterFc = null, maxItems = 4 } = {},
+) {
+  const c = counts(db);
+  const selectedMasterThreadId =
+    masterThreadId || getMeta(db, "master_thread_id");
+  const masterProject = getMasterProject(db, selectedMasterThreadId);
+  const selectedFc =
+    masterFc ||
+    (selectedMasterThreadId ? getMasterFc(db, selectedMasterThreadId) : null);
+  const routes = mergeModelRoutes(
+    config.workerModelRoutes,
+    getWorkerModelRoutes(db, null),
+    getWorkerModelRoutes(db, selectedMasterThreadId),
+  );
+  const running = runningTasks(db).filter((task) => !task.review_of);
+  const queued = queuedTasks(db, 200).filter((task) => !task.review_of);
+  const blocked = listTasks(db, { status: "blocked", limit: 200 }).filter(
+    (task) => !task.review_of,
+  );
+  const done = recentTerminalTasks(db, ["done"], maxItems);
+  const failed = recentTerminalTasks(db, ["failed", "lost"], maxItems);
+  const lines = [
+    "FOREMAN 状态卡（SQLite 权威；详细结果用 lookup）",
+    `GOAL: ${config.goal}`,
+    `MASTER: ${selectedMasterThreadId || "(unknown)"} @ ${shortPath(config, masterProject)}`,
+    `FC: ${selectedFc ? `${selectedFc.provider} / ${selectedFc.model} / ${selectedFc.effort || "auto"}` : `${config.leaderProvider || config.leaderMode} / ${config.leaderModel || "config default"} / ${config.leaderEffort || "auto"}`}`,
+    `ROUTES: ${modelRouteText(routes)}`,
+    `MODE: adapter=${config.adapter} execution=${config.executionMode}`,
+    `PROJECTS: ${listProjects(db).map((project) => project.name).join(", ") || "(none)"}`,
+    `TOTALS: total=${c.total} queued=${c.queued} running=${c.running} blocked=${c.blocked} done=${c.done} failed=${c.failed} lost=${c.lost} cancelled=${c.cancelled}`,
+  ];
+  const addTaskRows = (label, tasks, format) => {
+    lines.push(`${label} (${tasks.length}):`);
+    if (!tasks.length) {
+      lines.push("- (none)");
+      return;
+    }
+    for (const task of tasks.slice(0, maxItems)) lines.push(format(task));
+    if (tasks.length > maxItems) {
+      lines.push(`- ... ${tasks.length - maxItems} more`);
+    }
+  };
+  addTaskRows(
+    "RUNNING",
+    running,
+    (task) =>
+      `- [${task.id}] ${oneLine(task.title, 80)} | ${formatDuration(Date.now() - (task.started_at || Date.now()))} | @${shortPath(config, task.project_path)}`,
+  );
+  addTaskRows(
+    "QUEUED",
+    queued,
+    (task) =>
+      `- [${task.id}] ${oneLine(task.title, 80)} | p${task.priority} | @${shortPath(config, task.project_path)}`,
+  );
+  addTaskRows(
+    "BLOCKED",
+    blocked,
+    (task) =>
+      `- [${task.id}] ${oneLine(task.title, 80)} | ${oneLine(task.error, 120)}`,
+  );
+  addTaskRows(
+    "RECENT DONE",
+    done,
+    (task) =>
+      `- [${task.id}] ${oneLine(task.title, 80)}${reviewStatusText(task) ? ` | 验收=${reviewStatusText(task)}` : ""}`,
+  );
+  addTaskRows(
+    "RECENT FAILED",
+    failed,
+    (task) =>
+      `- [${task.id}] ${oneLine(task.title, 80)} | ${STATUS_LABEL[task.status] || task.status} | ${oneLine(task.error, 120)}`,
+  );
+  const update = readUpdateCache(db);
+  if (update) lines.push(`UPDATE: ${updateSummary(update)}${update.stale ? " (stale)" : ""}`);
+  return lines.join("\n");
+}
+
 export function ruleReply(db, config) {
   const c = counts(db);
   const running = runningTasks(db).filter((task) => !task.review_of);

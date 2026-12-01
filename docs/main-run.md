@@ -89,6 +89,19 @@ tasks it appends the actual task ids; failed `add_task` actions are shown as
 warning. A periodic-monitoring request also gets a warning because recurring
 polling belongs to T3 Workflows or an external scheduler, not `add_task`.
 
+## Prompt budget
+
+The leader prompt is deliberately split into a small role/output contract and a
+compact state card. The leader gets at most four rows per active/recent section,
+four recent events, and six recent chat lines; detailed task results are fetched
+through `lookup` instead of being copied into every turn.
+
+The static prompt must not become a bugfix log. If a rule can be enforced by the
+server or ACP layer (task ids, project roots, review scheduling, recurring
+monitoring, retries, action limits, workspace choice), it belongs in code, not
+in another instruction paragraph. Prompt changes should be reviewed against a
+size and behavior test, just like code changes.
+
 ## Context budget
 
 Long-running sessions need a context budget, not a giant prompt:
