@@ -16,6 +16,7 @@ import {
   addChat,
   addProject,
   addTask,
+  addWatch,
   appendEvent,
   appendInbox,
   backupDb,
@@ -27,6 +28,7 @@ import {
   dashboardTasks,
   getProject,
   getMasterFc,
+  getWatch,
   getMasterProject,
   getMeta,
   getTask,
@@ -46,6 +48,7 @@ import {
   setWorkerToken,
   unconsumedInbox,
   updateTask,
+  updateWatch,
   upsertWorker,
 } from "../src/db.mjs";
 import { Leader, LeaderLoop } from "../src/leader.mjs";
@@ -2256,6 +2259,150 @@ test("leader prompt stays compact with a populated ledger", async () => {
   }
 });
 
+test("a create_watch action persists a durable one-shot schedule", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const applied = await leader.applyActions([
+      {
+        type: "create_watch",
+        title: "PR watch",
+        brief: "Check the PR once and stop when merged.",
+        interval: "10m",
+        expires: "24h",
+        projectPath: dir,
+      },
+    ]);
+    assert.equal(applied[0].ok, true);
+    const watch = getWatch(db, applied[0].watchId);
+    assert.equal(watch.status, "active");
+    assert.equal(watch.interval_ms, 10 * 60 * 1000);
+    assert.ok(watch.expires_at > Date.now());
+    assert.match(buildStateCard(db, config), /WATCHES:/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("daemon turns a due watch into a one-shot task and stops on WATCH_STOP", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, {
+    adapter: "mock",
+    tickMs: 20,
+    reviewMode: "off",
+  });
+  const db = openDb(config.dbPath);
+  const watch = addWatch(db, {
+    title: "watch task stop",
+    brief: "Check once.",
+    adapter: "mock",
+    projectPath: dir,
+    intervalMs: 1000,
+    nextRunAt: Date.now() - 1,
+    expiresAt: Date.now() + 60000,
+    reviewMode: "off",
+  });
+  const daemon = new Daemon({
+    db,
+    config,
+    adapters: {
+      mock: {
+        leaseMs: 1000,
+        async start() {
+          return { threadId: "watch-worker" };
+        },
+        async poll() {
+          return { state: "done", result: "WATCH_STOP" };
+        },
+      },
+    },
+    logger: quiet,
+  });
+  try {
+    await daemon.start();
+    await waitFor(() => {
+      const current = getWatch(db, watch.id);
+      return current.status === "stopped" ? current : null;
+    });
+    await daemon.stop();
+    const task = dashboardTasks(db).find((item) => item.watch_id === watch.id);
+    assert.ok(task);
+    assert.equal(task.watch_run, 1);
+    assert.match(task.brief, /one scheduled tick/);
+    assert.equal(getWatch(db, watch.id).next_run_at, null);
+  } finally {
+    await daemon.stop().catch(() => {});
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("daemon repairs an active watch stranded with a null next_run_at", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, { adapter: "mock" });
+  const db = openDb(config.dbPath);
+  const watch = addWatch(db, {
+    title: "stranded watch",
+    brief: "Check once.",
+    adapter: "mock",
+    projectPath: dir,
+    intervalMs: 60000,
+    nextRunAt: Date.now() + 60000,
+    expiresAt: Date.now() + 3600000,
+  });
+  updateWatch(db, watch.id, { next_run_at: null });
+  const daemon = new Daemon({ db, config, adapters: {}, logger: quiet });
+  try {
+    await daemon.tick();
+    const repaired = getWatch(db, watch.id);
+    assert.equal(repaired.status, "active");
+    assert.ok(repaired.next_run_at > Date.now());
+  } finally {
+    await daemon.stop().catch(() => {});
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a stopped watch is not resurrected by a late tick completion", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, { adapter: "mock" });
+  const db = openDb(config.dbPath);
+  const watch = addWatch(db, {
+    title: "stopped watch",
+    brief: "Check once.",
+    adapter: "mock",
+    projectPath: dir,
+    intervalMs: 60000,
+    nextRunAt: Date.now() - 1,
+    expiresAt: Date.now() + 3600000,
+  });
+  const task = addTask(db, {
+    title: "late tick",
+    brief: "tick",
+    adapter: "mock",
+    projectPath: dir,
+    watchId: watch.id,
+    watchRun: 1,
+  });
+  updateTask(db, task.id, { status: "done", result: "WATCH_CONTINUE" });
+  updateWatch(db, watch.id, { status: "stopped", next_run_at: null });
+  const daemon = new Daemon({ db, config, adapters: {}, logger: quiet });
+  try {
+    daemon.finishWatchTask(getTask(db, task.id), "done");
+    const current = getWatch(db, watch.id);
+    assert.equal(current.status, "stopped");
+    assert.equal(current.next_run_at, null);
+  } finally {
+    await daemon.stop().catch(() => {});
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("compacted context can recover older task progress through lookup", async () => {
   const dir = tempDir();
   const config = testConfig(dir);
@@ -2308,7 +2455,7 @@ test("compacted context can recover older task progress through lookup", async (
   }
 });
 
-test("leader rejects recurring monitor actions instead of creating a task", async () => {
+test("leader turns recurring requests into durable watches and one-time work", async () => {
   const dir = tempDir();
   const config = testConfig(dir);
   const db = openDb(config.dbPath);
@@ -2322,8 +2469,9 @@ test("leader rejects recurring monitor actions instead of creating a task", asyn
       },
     ]);
     assert.equal(applied.length, 1);
-    assert.equal(applied[0].ok, false);
-    assert.match(applied[0].error, /recurring monitoring/);
+    assert.equal(applied[0].ok, true);
+    assert.equal(applied[0].type, "create_watch");
+    assert.ok(getWatch(db, applied[0].watchId));
     assert.equal(searchTasks(db, "持续监看").length, 0);
 
     const normal = await leader.applyActions([
@@ -2343,9 +2491,17 @@ test("leader rejects recurring monitor actions instead of creating a task", asyn
           "在原分支修复 findings 并 push，不 force push。之后每 10 分钟检查一次评论，出现 APPROVED 且 checks 通过就合并；上限 24 小时。",
       },
     ]);
-    assert.equal(combined[0].ok, true);
-    assert.match(combined[0].warning, /one-time task/);
-    const oneTime = getTask(db, combined[0].taskId);
+    const combinedWatch = combined.find(
+      (entry) => entry.type === "create_watch" && entry.ok,
+    );
+    const combinedTask = combined.find(
+      (entry) => entry.type === "add_task" && entry.ok,
+    );
+    assert.ok(combinedWatch);
+    assert.equal(getWatch(db, combinedWatch.watchId).status, "active");
+    assert.equal(combinedTask.ok, true);
+    assert.match(combinedTask.warning, /one-time task/);
+    const oneTime = getTask(db, combinedTask.taskId);
     assert.match(oneTime.brief, /本次只执行一次/);
     assert.doesNotMatch(oneTime.brief, /每 10 分钟/);
     assert.match(oneTime.title, /处理 PR #719 request changes/);

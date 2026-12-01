@@ -240,6 +240,27 @@ enabled and their run counts. Foreman remains the dynamic task queue around
 them: ad-hoc requests, priorities, model routes, task status, recovery, and
 human follow-up.
 
+## Watches
+
+A watch is a durable periodic check, not a long-lived worker. Use it when a
+task should run again on an interval and report each tick through the normal
+task notification path.
+
+```bash
+foreman watch create "PR #719 follow-up" \
+  --brief "Check review and required checks once; merge only when allowed; stop when terminal" \
+  --interval 10m --expires 24h --project demo-repo
+
+foreman watch list
+foreman watch pause <watch-id>
+foreman watch resume <watch-id>
+foreman watch cancel <watch-id>
+```
+
+The master can also return `create_watch` directly. The watch creates a
+`[Watch] ...` one-shot task per tick; the worker should print `WATCH_STOP` when
+the terminal condition is reached. See [watches.md](watches.md).
+
 ## Updates
 
 Foreman checks npm for a newer `foreman-ops` shortly after boot and every six

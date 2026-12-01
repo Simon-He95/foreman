@@ -69,11 +69,13 @@ New ACP replies include confirmed task ids and show `派发失败` or
 checked against `allowedProjectRoots` before dispatch.
 
 If the request is periodic (“every 5 minutes”, “long-term monitor”, “poll”),
-use T3 Workflows or an external scheduler. A pure recurring-monitor action is
-rejected with a non-retryable action error. If the same request also contains an
-immediate fix/check, Foreman strips the polling instructions and dispatches one
-one-time task with an explicit warning; it does not create a fake long-lived
-task or silently promise another run.
+Foreman creates a durable watch instead of a long-lived worker. A pure monitor
+becomes only a watch; a combined immediate-fix-plus-monitor becomes a one-time
+fix task plus a watch. Each tick is a fresh one-shot task and its normal
+start/terminal notifications are delivered to the master. `WATCH_STOP` stops
+the watch; expiry or a failed/blocked tick pauses it. See
+[watches.md](watches.md), or use T3 Workflows/external scheduler when you need
+triggers outside Foreman.
 
 ## A worker notification does not open the agent, or the side panel has no lineage
 

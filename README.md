@@ -47,7 +47,7 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   you get one start message and one final receipt, not a thread to babysit.
 - **Truthful dispatch** — confirmed task ids are shown; a prose “dispatched”
   claim without an `add_task` confirmation is surfaced as a warning. Recurring
-  polling is explicitly routed to T3 Workflows or an external scheduler.
+  checks are registered as durable watches, not long-lived worker loops.
 - **Update awareness** — checks npm every six hours and surfaces a safe,
   task-aware update path; no silent hot replacement of running work.
 - **One answer** — counts and status come from the same SQLite ledger; the CLI
@@ -66,6 +66,9 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   subjective outcome becomes one `blocked` task
   with a summary and findings, not another thread for you to read. See
   [the review gate](docs/review-gate.md).
+- **Durable watches** — periodic checks are SQLite-backed watches that create
+  fresh one-shot tasks, never a worker that sleeps for 24 hours. Each tick uses
+  normal notifications and thread links; see [watches](docs/watches.md).
 - **A delivery receipt, not a thread archaeology exercise** — the master receives
   a compact result, acceptance verdict, workspace, and review evidence; full
   review detail stays queryable in the ledger. The complete path from request to
@@ -109,6 +112,7 @@ for work that arrives continuously and does not fit a fixed pipeline:
 | --- | --- | --- |
 | How do I spawn an agent? | Start a thread or `delegate_task` inside a parent run | Same T3 execution, behind a durable queue with priorities |
 | How do I run a known multi-step pipeline? | Native Workflows | Defers to T3 Workflows; not a workflow engine |
+| How do I check a PR every ten minutes? | Native Workflows (if enabled) | `create_watch` → one-shot task per tick, with normal receipts |
 | Where do I see one fleet-wide conversation? | Each thread has its own conversation | One long-lived master session is the interface |
 | Where is an earlier discussion? | Read that thread's history | Ask the master; it can search the durable SQLite chat history |
 | Where do I track ad-hoc work over time? | Thread list and run state | SQLite ledger: queued/running/blocked/done/failed/lost, attempts, leases |
@@ -121,7 +125,8 @@ for work that arrives continuously and does not fit a fixed pipeline:
 
 **Division of labor**
 
-- Deterministic, repeated, webhook/schedule/approval work → **T3 Workflows**.
+- Deterministic, repeated, webhook/schedule/approval pipelines → **T3 Workflows**.
+- A local periodic check against the same project → **Foreman watch**.
 - A single in-conversation child-agent step → **T3 `delegate_task`**.
 - A stream of ad-hoc requests that needs one durable conversation, priority, routing,
   recovery, and “what happened?” answers → **Foreman**.

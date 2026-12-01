@@ -3,6 +3,7 @@ import {
   counts,
   listTasks,
   listProjects,
+  listWatches,
   listWorkers,
   recentTerminalTasks,
   runningTasks,
@@ -191,6 +192,19 @@ export function buildStateCard(
   lines.push(
     `TOTALS: total=${c.total} queued=${c.queued} running=${c.running} blocked=${c.blocked} done=${c.done} failed=${c.failed} lost=${c.lost} cancelled=${c.cancelled}`,
   );
+  const activeWatches = listWatches(db, { status: "active", limit: 10 });
+  lines.push(
+    `WATCHES: ${
+      activeWatches.length
+        ? activeWatches
+            .map(
+              (watch) =>
+                `${watch.id}(${oneLine(watch.title, 60)}; every ${Math.round(watch.interval_ms / 60000)}m)`,
+            )
+            .join(", ")
+        : "(none active)"
+    }`,
+  );
   const update = readUpdateCache(db);
   if (update) {
     lines.push(
@@ -288,6 +302,16 @@ export function buildLeaderStateCard(
     `PROJECTS: ${listProjects(db).map((project) => project.name).join(", ") || "(none)"}`,
     `TOTALS: total=${c.total} queued=${c.queued} running=${c.running} blocked=${c.blocked} done=${c.done} failed=${c.failed} lost=${c.lost} cancelled=${c.cancelled}`,
   ];
+  const activeWatches = listWatches(db, { status: "active", limit: 10 });
+  lines.push(
+    `WATCHES: ${
+      activeWatches.length
+        ? activeWatches
+            .map((watch) => `${watch.id}(${oneLine(watch.title, 60)})`)
+            .join(", ")
+        : "(none active)"
+    }`,
+  );
   const addTaskRows = (label, tasks, format) => {
     lines.push(`${label} (${tasks.length}):`);
     if (!tasks.length) {

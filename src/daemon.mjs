@@ -2,12 +2,16 @@ import {
   addTask,
   appendEvent,
   appendInbox,
+  dueWatches,
   getMasterFc,
   getTask,
+  getWatch,
   getWorkerModelRoutes,
+  latestWatchTask,
   queuedTasks,
   runningTasks,
   updateTask,
+  updateWatch,
 } from "./db.mjs";
 import { hasContract, verifyContract } from "./contract.mjs";
 import {
@@ -63,6 +67,16 @@ function workspaceReceipt(task) {
       : "隔离 worktree（HEAD；主 checkout 未动）";
   }
   return `主 checkout${Number(task.workspace_dirty || 0) === 1 ? "（dirty，只读）" : "（clean）"}`;
+}
+
+function watchTaskBrief(watch, runCount) {
+  return [
+    `WATCH ID: ${watch.id}`,
+    `WATCH RUN: ${runCount}`,
+    "This is one scheduled tick. Do not wait, sleep, poll, or create another schedule.",
+    watch.brief,
+    "When the watch terminal condition is reached (merged/closed/cancelled or the watch deadline), print WATCH_STOP on its own line. Otherwise print WATCH_CONTINUE.",
+  ].join("\n\n");
 }
 
 function threadReceipt(task, label = "执行线程") {
@@ -203,6 +217,7 @@ export class Daemon {
       `⛔ 启动前路由校验失败：${task.title}（${task.id}）\n${reason}`,
       task.master_thread_id,
     );
+    this.finishWatchTask(updated, "blocked");
     return updated;
   }
 
@@ -226,6 +241,7 @@ export class Daemon {
       task.master_thread_id,
     );
     this.logger.warn(`[daemon] workspace blocked ${task.id}: ${reason}`);
+    this.finishWatchTask(updated, "blocked");
     return updated;
   }
 
@@ -337,10 +353,189 @@ export class Daemon {
       this.stats.ticks += 1;
       await this.pollRunning();
       await this.recoverExpired();
+      this.repairWatches();
+      await this.runDueWatches();
       await this.claimQueued();
     } finally {
       this.ticking = false;
     }
+  }
+
+  repairWatches() {
+    // A crash between clearing next_run_at and recording the tick must not
+    // strand an active watch forever. Prefer the latest task linked to the
+    // watch; if none exists, schedule the next interval instead of double-run.
+    const active = this.db
+      .prepare(
+        "SELECT * FROM watches WHERE status = 'active' AND next_run_at IS NULL",
+      )
+      .all();
+    for (const watch of active) {
+      const ts = Date.now();
+      if (watch.expires_at && watch.expires_at <= ts) {
+        updateWatch(this.db, watch.id, {
+          status: "stopped",
+          next_run_at: null,
+        });
+        continue;
+      }
+      if (watch.max_runs && watch.run_count >= watch.max_runs) {
+        updateWatch(this.db, watch.id, {
+          status: "stopped",
+          next_run_at: null,
+        });
+        continue;
+      }
+      const task = latestWatchTask(this.db, watch.id);
+      if (!task) {
+        updateWatch(this.db, watch.id, {
+          next_run_at:
+            ts + Math.max(60000, Number(watch.interval_ms) || 600000),
+        });
+        continue;
+      }
+      if (["queued", "running"].includes(task.status) || isAwaitingReview(task)) {
+        continue;
+      }
+      // The tick is already terminal; apply its outcome exactly once.
+      this.finishWatchTask(task, task.status);
+    }
+  }
+
+  async runDueWatches() {
+    const due = dueWatches(this.db);
+    for (const watch of due) {
+      const ts = Date.now();
+      if (watch.expires_at && watch.expires_at <= ts) {
+        updateWatch(this.db, watch.id, {
+          status: "stopped",
+          next_run_at: null,
+        });
+        notifyMaster(
+          this.db,
+          this.config,
+          `⏹ 定时任务到期：${watch.title}（${watch.id}）\n未再创建新的 tick。`,
+          watch.master_thread_id,
+        );
+        continue;
+      }
+      if (watch.max_runs && watch.run_count >= watch.max_runs) {
+        updateWatch(this.db, watch.id, {
+          status: "stopped",
+          next_run_at: null,
+        });
+        notifyMaster(
+          this.db,
+          this.config,
+          `⏹ 定时任务达到次数上限：${watch.title}（${watch.id}）`,
+          watch.master_thread_id,
+        );
+        continue;
+      }
+      const runCount = Number(watch.run_count || 0) + 1;
+      const scheduledAt = watch.next_run_at;
+      // No overlapping ticks: clear the due slot while the one-shot task runs.
+      updateWatch(this.db, watch.id, {
+        next_run_at: null,
+        run_count: runCount,
+      });
+      try {
+        const task = addTask(this.db, {
+          title: `[Watch] ${watch.title} · #${runCount}`,
+          brief: watchTaskBrief(watch, runCount),
+          acceptance: watch.acceptance,
+          adapter: watch.adapter || "t3",
+          projectId: watch.project_id,
+          projectPath: watch.project_path,
+          projectKey: watch.project_key,
+          masterThreadId: watch.master_thread_id,
+          category: watch.category || "standard",
+          reviewMode: watch.review_mode || "off",
+          watchId: watch.id,
+          watchRun: runCount,
+          maxAttempts: 1,
+          idempotencyKey: `watch:${watch.id}:${scheduledAt}`,
+        });
+        updateWatch(this.db, watch.id, { last_task_id: task.id });
+        appendEvent(this.db, task.id, "watch_queued", {
+          watchId: watch.id,
+          run: runCount,
+          scheduledAt,
+        });
+      } catch (error) {
+        updateWatch(this.db, watch.id, {
+          next_run_at: Date.now() + Math.max(1000, Number(watch.interval_ms) || 600000),
+        });
+        notifyMaster(
+          this.db,
+          this.config,
+          `⛔ 定时任务触发失败：${watch.title}（${watch.id}）\n${error.message}`,
+          watch.master_thread_id,
+        );
+      }
+    }
+  }
+
+  finishWatchTask(task, status) {
+    if (!task?.watch_id) return;
+    const watch = getWatch(this.db, task.watch_id);
+    if (!watch) return;
+    // A user pause/cancel (or a prior failure) wins over a late terminal
+    // event from a tick that was already in flight. Never resurrect a watch
+    // just because its old task completed.
+    if (["stopped", "paused", "blocked"].includes(watch.status)) {
+      updateWatch(this.db, watch.id, { last_task_id: task.id });
+      return;
+    }
+    if (watch.expires_at && watch.expires_at <= Date.now()) {
+      updateWatch(this.db, watch.id, {
+        status: "stopped",
+        next_run_at: null,
+        last_task_id: task.id,
+      });
+      return;
+    }
+    if (watch.max_runs && watch.run_count >= watch.max_runs) {
+      updateWatch(this.db, watch.id, {
+        status: "stopped",
+        next_run_at: null,
+        last_task_id: task.id,
+      });
+      return;
+    }
+    if (status === "done" && /(^|\s)WATCH_STOP(\s|$)/.test(String(task.result || ""))) {
+      updateWatch(this.db, watch.id, {
+        status: "stopped",
+        next_run_at: null,
+        last_task_id: task.id,
+      });
+      notifyMaster(
+        this.db,
+        this.config,
+        `⏹ 定时任务停止：${watch.title}（${watch.id}）\n${threadReceipt(task) || ""}`,
+        watch.master_thread_id,
+      );
+      return;
+    }
+    if (status === "done") {
+      updateWatch(this.db, watch.id, {
+        status: "active",
+        next_run_at: Date.now() + Math.max(1000, Number(watch.interval_ms) || 600000),
+        last_task_id: task.id,
+      });
+      return;
+    }
+    updateWatch(this.db, watch.id, {
+      status: "blocked",
+      next_run_at: null,
+      last_task_id: task.id,
+    });
+    notifyMaster(
+      this.db,
+      this.config,
+      `⏸ 定时任务暂停：${watch.title}（${watch.id}）\n本次任务状态：${status}\n${threadReceipt(task) || ""}`,
+      watch.master_thread_id,
+    );
   }
 
   async reconcile(reason = "boot") {
@@ -978,6 +1173,7 @@ export class Daemon {
       notification,
       parent.master_thread_id,
     );
+    this.finishWatchTask(parentUpdated, parentStatus);
     return parentUpdated;
   }
 
@@ -1138,6 +1334,7 @@ export class Daemon {
     } else {
       this.stats.cancelled += 1;
     }
+    this.finishWatchTask(getTask(this.db, fresh.id) || fresh, status);
   }
 
   async cancel(taskId, reason = "cancelled by user") {
@@ -1215,6 +1412,7 @@ export class Daemon {
     });
     appendEvent(this.db, task.id, "cancelled", { reason });
     this.stats.cancelled += 1;
+    this.finishWatchTask(updated, "cancelled");
     return updated;
   }
 

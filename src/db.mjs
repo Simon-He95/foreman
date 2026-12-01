@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS workers (
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,
   parent_id TEXT,
+  watch_id TEXT,
+  watch_run INTEGER NOT NULL DEFAULT 0,
   master_thread_id TEXT,
   idempotency_key TEXT,
   title TEXT NOT NULL,
@@ -95,6 +97,32 @@ CREATE TABLE IF NOT EXISTS tasks (
   finished_at INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS watches (
+  id TEXT PRIMARY KEY,
+  master_thread_id TEXT,
+  title TEXT NOT NULL,
+  brief TEXT NOT NULL,
+  acceptance TEXT,
+  project_id TEXT,
+  project_path TEXT NOT NULL,
+  project_key TEXT,
+  adapter TEXT NOT NULL DEFAULT 't3',
+  category TEXT,
+  review_mode TEXT,
+  interval_ms INTEGER NOT NULL,
+  next_run_at INTEGER,
+  expires_at INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  last_task_id TEXT,
+  run_count INTEGER NOT NULL DEFAULT 0,
+  max_runs INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_watches_due ON watches(status, next_run_at);
+CREATE INDEX IF NOT EXISTS idx_watches_master ON watches(master_thread_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id TEXT,
@@ -145,6 +173,8 @@ export const STATUSES = [
 
 const TASK_FIELDS = new Set([
   "parent_id",
+  "watch_id",
+  "watch_run",
   "master_thread_id",
   "title",
   "brief",
@@ -210,7 +240,7 @@ function ensureColumn(db, table, column, definition) {
   }
 }
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 // Additive migrations only. The schema is created with CREATE IF NOT EXISTS,
 // then each migration brings older ledgers up to the current shape. Never
@@ -312,6 +342,16 @@ const MIGRATIONS = [
       ]) {
         ensureColumn(db, "tasks", column, definition);
       }
+    },
+  },
+  {
+    version: 9,
+    up(db) {
+      ensureColumn(db, "tasks", "watch_id", "TEXT");
+      ensureColumn(db, "tasks", "watch_run", "INTEGER NOT NULL DEFAULT 0");
+      db.exec(
+        "CREATE INDEX IF NOT EXISTS idx_tasks_watch ON tasks(watch_id, created_at DESC)",
+      );
     },
   },
 ];
@@ -633,6 +673,10 @@ export function addTask(db, input) {
   const masterThreadId = input.masterThreadId
     ? String(input.masterThreadId).trim().slice(0, 300)
     : null;
+  const watchId = input.watchId
+    ? String(input.watchId).trim().slice(0, 120)
+    : null;
+  const watchRun = Math.max(0, Number(input.watchRun) || 0);
   const projectPath = String(input.projectPath || process.cwd());
   let projectKey = input.projectKey
     ? String(input.projectKey).trim().slice(0, 500)
@@ -750,7 +794,7 @@ export function addTask(db, input) {
   try {
     db.prepare(
       `INSERT INTO tasks
-        (id, parent_id, master_thread_id, idempotency_key, title, brief, status, priority, adapter, project_id,
+        (id, parent_id, watch_id, watch_run, master_thread_id, idempotency_key, title, brief, status, priority, adapter, project_id,
          project_path, project_key, category, workspace_mode, workspace_kind, workspace_path,
          workspace_base, workspace_branch, workspace_dirty, workspace_snapshot, workspace_note,
          worker_id, permission_mode, provider, model, effort, target_json,
@@ -760,12 +804,14 @@ export function addTask(db, input) {
          worktree_path, worktree_branch, thread_id, attempts, max_attempts,
          lease_until, not_before, heartbeat_at, last_polled_at, result, error,
          created_at, updated_at, started_at, finished_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-               ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, NULL, NULL, NULL, NULL, NULL,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+               ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, NULL, NULL, NULL, NULL, NULL,
                NULL, ?, ?, NULL, NULL)`,
     ).run(
       id,
       input.parentId ?? null,
+      watchId,
+      watchRun,
       masterThreadId,
       idempotencyKey,
       title,
@@ -842,6 +888,130 @@ export function addTask(db, input) {
     catalogRevision,
   });
   return getTask(db, id);
+}
+
+export const WATCH_STATUSES = ["active", "paused", "stopped", "blocked"];
+
+export function addWatch(db, input) {
+  const title = String(input.title ?? "").trim().slice(0, 200);
+  const brief = String(input.brief ?? "").trim().slice(0, 20000);
+  if (!title) throw new Error("watch title is required");
+  if (!brief) throw new Error("watch brief is required");
+  const projectPath = String(input.projectPath || "").trim();
+  if (!projectPath) throw new Error("watch projectPath is required");
+  const intervalMs = Math.max(1000, Number(input.intervalMs) || 10 * 60 * 1000);
+  const ts = now();
+  const expiresAt = Number(input.expiresAt) || ts + 24 * 60 * 60 * 1000;
+  if (expiresAt <= ts) throw new Error("watch expiresAt must be in the future");
+  const id = input.id || newId("watch");
+  const status = WATCH_STATUSES.includes(input.status) ? input.status : "active";
+  db.prepare(
+    `INSERT INTO watches
+      (id, master_thread_id, title, brief, acceptance, project_id, project_path,
+       project_key, adapter, category, review_mode, interval_ms, next_run_at,
+       expires_at, status, last_task_id, run_count, max_runs, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.masterThreadId ? String(input.masterThreadId).slice(0, 300) : null,
+    title,
+    brief,
+    input.acceptance ? String(input.acceptance).slice(0, 10000) : null,
+    input.projectId ?? null,
+    projectPath,
+    input.projectKey ? String(input.projectKey).slice(0, 500) : null,
+    input.adapter || "t3",
+    input.category ? String(input.category).slice(0, 40) : null,
+    ["on", "off", "auto"].includes(String(input.reviewMode || "").toLowerCase())
+      ? String(input.reviewMode).toLowerCase()
+      : "off",
+    intervalMs,
+    Number(input.nextRunAt) || ts + intervalMs,
+    expiresAt,
+    status,
+    null,
+    Math.max(0, Number(input.runCount) || 0),
+    input.maxRuns ? Math.max(1, Number(input.maxRuns)) : null,
+    ts,
+    ts,
+  );
+  return getWatch(db, id);
+}
+
+export function getWatch(db, id) {
+  return db.prepare("SELECT * FROM watches WHERE id = ?").get(id) ?? null;
+}
+
+export function listWatches(db, { status = null, limit = 100 } = {}) {
+  if (status) {
+    return db
+      .prepare(
+        "SELECT * FROM watches WHERE status = ? ORDER BY created_at DESC LIMIT ?",
+      )
+      .all(status, limit);
+  }
+  return db
+    .prepare("SELECT * FROM watches ORDER BY created_at DESC LIMIT ?")
+    .all(limit);
+}
+
+export function latestWatchTask(db, watchId) {
+  return (
+    db
+      .prepare(
+        "SELECT * FROM tasks WHERE watch_id = ? ORDER BY created_at DESC LIMIT 1",
+      )
+      .get(watchId) ?? null
+  );
+}
+
+export function dueWatches(db, at = Date.now(), limit = 50) {
+  return db
+    .prepare(
+      "SELECT * FROM watches WHERE status = 'active' AND next_run_at IS NOT NULL AND next_run_at <= ? ORDER BY next_run_at ASC LIMIT ?",
+    )
+    .all(at, limit);
+}
+
+export function updateWatch(db, id, patch = {}) {
+  const allowed = new Set([
+    "title",
+    "brief",
+    "acceptance",
+    "project_id",
+    "project_path",
+    "project_key",
+    "adapter",
+    "category",
+    "review_mode",
+    "interval_ms",
+    "next_run_at",
+    "expires_at",
+    "status",
+    "last_task_id",
+    "run_count",
+    "max_runs",
+  ]);
+  const fields = [];
+  const values = [];
+  for (const [key, value] of Object.entries(patch)) {
+    if (!allowed.has(key)) continue;
+    let next = value;
+    if (key === "next_run_at" || key === "expires_at") {
+      next = value === null || value === undefined || value === "" ? null : Number(value);
+    }
+    if (key === "interval_ms" || key === "run_count") next = Number(next);
+    if (key === "max_runs") next = value ? Math.max(1, Number(value)) : null;
+    fields.push(`${key} = ?`);
+    values.push(next ?? null);
+  }
+  if (!fields.length) return getWatch(db, id);
+  fields.push("updated_at = ?");
+  values.push(now(), id);
+  db.prepare(`UPDATE watches SET ${fields.join(", ")} WHERE id = ?`).run(
+    ...values,
+  );
+  return getWatch(db, id);
 }
 
 export function importRunningTask(db, input) {

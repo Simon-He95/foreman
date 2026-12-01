@@ -79,10 +79,13 @@ Foreman daemon polls + verifies completion contract
         │
         └── completion notification; task/chat details queried from the same master
 
-deterministic / scheduled / approval pipelines ──> T3 native Workflows
-                                  (not reimplemented by Foreman)
+deterministic / webhook / approval pipelines ──> T3 native Workflows
+periodic local checks ───────────────────────> Foreman watch
+                                  (one-shot task per tick)
 ```
 
 The dashboard at `http://127.0.0.1:3777` is a secondary ops surface for the
 ledger, queue, and maintenance. The T3 master remains the primary one-session
 interface.
+
+- [Watches](watches.md) — durable periodic checks without a long-lived worker.

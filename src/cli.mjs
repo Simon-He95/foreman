@@ -14,6 +14,7 @@ import { Daemon } from "./daemon.mjs";
 import {
   addProject,
   addTask,
+  addWatch,
   backupDb,
   compactDb,
   counts,
@@ -22,7 +23,9 @@ import {
   getMasterFc,
   getMeta,
   getTask,
+  getWatch,
   getWorkerModelRoutes,
+  listWatches,
   openDb,
   pruneTasks,
   recentChat,
@@ -33,6 +36,7 @@ import {
   setWorkerStatus,
   setWorkerToken,
   updateProject,
+  updateWatch,
   upsertWorker,
 } from "./db.mjs";
 import { Leader, LeaderLoop } from "./leader.mjs";
@@ -1434,6 +1438,96 @@ async function commandMaster(flags, positional = []) {
   }
 }
 
+function parseWatchDuration(value, fallback = null) {
+  if (value === null || value === undefined || value === "") return fallback;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  const match = String(value).trim().match(/^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)?$/i);
+  if (!match) return fallback;
+  const unit = (match[2] || "m").toLowerCase();
+  return Math.round(
+    Number(match[1]) *
+      ({ ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 }[unit] || 60000),
+  );
+}
+
+async function commandWatch(flags, positional = []) {
+  const action = positional[0] || "list";
+  const { config, db } = open(overridesFromFlags(flags));
+  try {
+    if (action === "create") {
+      const title = positional[1];
+      if (!title) throw new Error("usage: foreman watch create <title> --brief text");
+      if (!flags.brief) throw new Error("watch create needs --brief");
+      const resolved = resolveTaskProject(db, config, {
+        project: flags.project,
+        projectPath: flags.path || flags["project-path"],
+      });
+      const intervalMs = Math.max(
+        60 * 1000,
+        parseWatchDuration(flags.interval, 10 * 60 * 1000),
+      );
+      const expiresMs = Math.max(
+        intervalMs,
+        parseWatchDuration(flags.expires, 24 * 60 * 60 * 1000),
+      );
+      const watch = addWatch(db, {
+        title,
+        brief: flags.brief,
+        acceptance: flags.accept,
+        projectId: resolved.project?.id ?? null,
+        projectPath: resolved.projectPath,
+        projectKey: resolved.projectKey,
+        adapter: flags.adapter || resolved.adapter || config.adapter,
+        category: flags.category,
+        reviewMode: flags.review === true ? "on" : "off",
+        intervalMs,
+        expiresAt: Date.now() + expiresMs,
+        masterThreadId: getMeta(db, "master_thread_id") || null,
+      });
+      console.log(`watch created: ${watch.id}`);
+      console.log(`interval: ${Math.round(watch.interval_ms / 60000)}m`);
+      console.log(`expires: ${new Date(watch.expires_at).toISOString()}`);
+      return;
+    }
+    if (action === "list") {
+      const rows = listWatches(db, { status: flags.status || null });
+      if (!rows.length) {
+        console.log("no watches");
+        return;
+      }
+      for (const watch of rows) {
+        console.log(
+          `${watch.id} ${watch.status} every ${Math.round(watch.interval_ms / 60000)}m next=${watch.next_run_at ? new Date(watch.next_run_at).toISOString() : "-"} ${watch.title}`,
+        );
+      }
+      return;
+    }
+    if (["pause", "resume", "cancel"].includes(action)) {
+      const id = positional[1];
+      if (!id) throw new Error(`usage: foreman watch ${action} <watch-id>`);
+      const watch = getWatch(db, id);
+      if (!watch) throw new Error(`watch not found: ${id}`);
+      if (action === "pause") {
+        updateWatch(db, id, { status: "paused", next_run_at: null });
+        console.log(`watch paused: ${id}`);
+      } else if (action === "resume") {
+        updateWatch(db, id, {
+          status: "active",
+          next_run_at: Date.now() + Math.max(1000, watch.interval_ms),
+        });
+        console.log(`watch resumed: ${id}`);
+      } else {
+        updateWatch(db, id, { status: "stopped", next_run_at: null });
+        console.log(`watch cancelled: ${id}`);
+      }
+      return;
+    }
+    throw new Error("usage: foreman watch list|create|pause|resume|cancel ...");
+  } finally {
+    close(db);
+  }
+}
+
 async function commandWorker(flags, positional = []) {
   const action = positional[0];
   if (["enroll", "list", "revoke", "drain", "resume", "service"].includes(action)) {
@@ -2207,6 +2301,7 @@ usage:
   foreman backup [--out path]
   foreman compact [--keep-events 20000] [--keep-chat 2000] [--consumed-days 7]
   foreman task prune --done|--failed|--cancelled|--lost [--older-than 30d] [--yes]
+  foreman watch list|create|pause|resume|cancel ...
   foreman reset --yes
   foreman service > ~/Library/LaunchAgents/com.foreman.agent.plist
 
@@ -2280,6 +2375,9 @@ try {
       break;
     case "task":
       await commandTask(flags, positional);
+      break;
+    case "watch":
+      await commandWatch(flags, positional);
       break;
     case "backup":
       await commandBackup(flags);

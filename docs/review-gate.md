@@ -244,9 +244,10 @@ via the task API by id.
 
 ## What not to build here
 
-- **Not a cron engine.** Periodic PR checks belong to an external scheduler
-  (cron/launchd/self-hosted GitHub Actions) or T3 Workflows; they should call
-  `foreman add` with an idempotency key such as `pr-123-<head-sha>`.
+- **Not a general cron engine.** Foreman's watch is a local periodic check
+  that creates one-shot tasks; external triggers or multi-step pipelines belong
+  to cron/launchd/self-hosted Actions or T3 Workflows. A watch brief should
+  still use an idempotency-friendly target such as `pr-123-<head-sha>`.
 - **Not a general debate arena.** Multiple candidate exploration can be a
   recipe: fan out isolated attempts, judge with a rubric, then apply a winner
   behind the review gate. Free-form multi-agent argument is expensive and does
@@ -270,7 +271,7 @@ review scope or improve acceptance criteria; do not just add another reviewer.
 
 | Opportunity | Status | Recommendation |
 | --- | --- | --- |
-| Scheduled PR review | external trigger today (`cron`/launchd/self-hosted Actions) | Do not build a cron engine into Foreman. A watcher should diff the PR head SHA, then call `foreman add` with `pr-<number>-<sha>` idempotency and a read-only brief. |
+| Scheduled PR review | external trigger or Foreman watch | Use a watch for local `create_watch`/CLI checks; each tick is a one-shot task, and the brief should diff the PR head SHA before acting. External triggers remain the choice when Foreman is not running. |
 | Multiple candidates + judge | parallel tasks work; dependency/winner/apply is not native | Add later as a recipe: isolated worktrees, independent candidates, rubric-based judge, human gate before applying the winner. |
 | Visual acceptance | screenshots are weak evidence alone | Require Playwright/DOM/console evidence plus viewport screenshots; subjective taste stays with a human. |
 | Reviewer quality | same model/provider by default | For high-risk work, pin a different strong model/provider through `reviewProvider` / `reviewModel`. |

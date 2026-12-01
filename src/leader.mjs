@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   addChat,
   addTask,
+  addWatch,
   appendEvent,
   consumeInbox,
   deleteMeta,
@@ -197,6 +198,32 @@ function fallbackTargetPlan(config, plan, routes, action, masterFc, userPreferen
   return null;
 }
 
+function parseDurationMs(value, fallback = null) {
+  if (value === null || value === undefined || value === "") return fallback;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  const match = String(value).trim().match(/^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)?$/i);
+  if (!match) return fallback;
+  const amount = Number(match[1]);
+  const unit = (match[2] || "m").toLowerCase();
+  const factor = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 }[unit];
+  return Math.round(amount * factor);
+}
+
+function watchIntervalFor(action, text) {
+  const explicit = parseDurationMs(action.interval);
+  if (explicit) return explicit;
+  const matched = String(text || "").match(/(?:每|每隔)\s*(\d+)\s*分钟|every\s*(\d+)\s*(?:minute|min)/i);
+  const minutes = Number(matched?.[1] || matched?.[2]);
+  return minutes > 0 ? minutes * 60000 : 10 * 60 * 1000;
+}
+
+function watchExpiresFor(action, text) {
+  const explicit = parseDurationMs(action.expires);
+  if (explicit) return explicit;
+  const matched = String(text || "").match(/(?:上限|最长|max(?:imum)?)?\s*(\d+)\s*(?:小时|h|hour)/i);
+  return matched ? Number(matched[1]) * 3600000 : 24 * 3600000;
+}
+
 function eventLine(event) {
   const payload = event.payload ? JSON.stringify(event.payload) : "";
   return `- ${new Date(event.created_at).toLocaleTimeString("zh-CN", { hour12: false })} ${event.type} ${event.task_id || ""} ${oneLine(payload, 160)}`;
@@ -212,7 +239,7 @@ function isRecurringTask(task) {
 const IMMEDIATE_TASK_PATTERN =
   /(fix|repair|push|commit|update|edit|implement|review|merge|comment|处理|修复|修改|实现|更新|提交|推送|审查|合并|评论|检查)/i;
 const ONE_TIME_TASK_NOTE =
-  "本次只执行一次：完成当前修复/检查并立即结束；不要等待评论、轮询、安排下一次运行或自行持续监控。周期监控由 T3 Workflow 或外部 scheduler 负责。";
+  "本次只执行一次：完成当前修复/检查并立即结束；不要等待评论、轮询、安排下一次运行或自行持续监控。周期监控由 Foreman watch 负责。";
 
 function stripRecurringClauses(text) {
   return String(text || "")
@@ -435,6 +462,7 @@ export class Leader {
       "add_task 需要 title 和 brief；acceptance 只写用户明确标准或最小可验证条件；没有把握时省略 category/model/effort，让后端路由。",
       "project 省略表示当前主 Run 项目；不要重复 running/queued 中已有的等价任务；一次最多 5 个 action；cancel/retry/resume 只有用户明确要求才做。",
       "信息不足或用户提到更早对话，输出 lookup（tsk_... 或 chat:关键词），不要猜；系统查 SQLite 后会再调用一次。",
+      "周期/盯评论请求使用 create_watch；立即修复可同时 add_task + create_watch。不要把周期轮询塞进一个长时间 worker。",
       "边界：不手工编 workflow；mock 不声称真实网页/数据；实时信息派给有联网能力的 worker。",
       "模型/effort 只在用户明确指定或已有 route 时覆盖；否则使用 worker-routes。",
       "不要调用任何工具（exec/read/grep/codemode 等），不要读取文件系统或运行命令；这是非交互 leader 会话。",
@@ -446,6 +474,7 @@ export class Leader {
       'set_model_routes {"type":"set_model_routes","routes":{"deep":{"provider":"...","model":"...","effort":"max"},"coding":{...}},"all":{...},"reset":false}',
       'reprioritize {"type":"reprioritize","taskId":"tsk_...","priority":80}',
       'cancel / retry / resume {"type":"cancel|retry|resume","taskId":"tsk_..."}',
+      'create_watch {"type":"create_watch","title":"周期检查","brief":"每次 tick 做一次检查/动作；说明何时停止","interval":"10m","expires":"24h","project":"可选项目名","acceptance":"可选"}',
     ];
     const context = [
       "",
@@ -848,6 +877,7 @@ export class Leader {
     } = {},
   ) {
     const applied = [];
+    const hasExplicitWatch = actions.some((action) => action.type === "create_watch");
     let configuredRoutes = {};
     try {
       configuredRoutes = normalizeModelRoutes(this.config.workerModelRoutes);
@@ -924,7 +954,76 @@ export class Leader {
     for (const action of actions) {
       if (action.type === "set_model_routes") continue;
       try {
-        if (action.type === "add_task") {
+        if (action.type === "create_watch") {
+          let contract;
+          try {
+            contract = normalizeTaskContract(action);
+          } catch (error) {
+            applied.push({
+              type: "create_watch",
+              ok: false,
+              error: error.message,
+            });
+            continue;
+          }
+          let resolved;
+          try {
+            resolved = resolveTaskProject(this.db, this.config, {
+              project: action.project || action.projectId,
+              projectPath: action.projectPath,
+            });
+          } catch (error) {
+            applied.push({
+              type: "create_watch",
+              ok: false,
+              error: error.message,
+            });
+            continue;
+          }
+          const adapter = action.adapter || resolved.adapter || this.config.adapter;
+          if (!["mock", "t3"].includes(adapter)) {
+            applied.push({
+              type: "create_watch",
+              ok: false,
+              error: `unknown adapter: ${adapter}`,
+            });
+            continue;
+          }
+          const intervalMs = Math.max(
+            60 * 1000,
+            watchIntervalFor(action, `${contract.title} ${contract.brief}`),
+          );
+          const expiresMs = Math.max(
+            intervalMs,
+            watchExpiresFor(action, `${contract.title} ${contract.brief}`),
+          );
+          const watch = addWatch(this.db, {
+            masterThreadId: masterThreadId || null,
+            title: contract.title,
+            brief: contract.brief,
+            acceptance: action.acceptance,
+            projectId: resolved.project?.id ?? null,
+            projectPath: resolved.projectPath,
+            projectKey: resolved.projectKey,
+            adapter,
+            category: action.category || "standard",
+            reviewMode: ["on", "off", "auto"].includes(
+              String(action.reviewMode || "").toLowerCase(),
+            )
+              ? String(action.reviewMode).toLowerCase()
+              : "off",
+            intervalMs,
+            expiresAt: Date.now() + expiresMs,
+            maxRuns: action.maxRuns ? Number(action.maxRuns) : null,
+          });
+          applied.push({
+            type: "create_watch",
+            ok: true,
+            watchId: watch.id,
+            intervalMs,
+            expiresAt: watch.expires_at,
+          });
+        } else if (action.type === "add_task") {
           let contract;
           try {
             contract = normalizeTaskContract(action);
@@ -937,20 +1036,20 @@ export class Leader {
             continue;
           }
           let taskWarning = null;
-          if (isRecurringTask(contract)) {
+          let skipTask = false;
+          const originalContract = { ...contract };
+          const recurring = isRecurringTask(contract);
+          if (recurring) {
             const oneTime = oneTimeTaskContract(contract);
-            if (!oneTime) {
-              applied.push({
-                type: "add_task",
-                ok: false,
-                error:
-                  "recurring monitoring is not a Foreman task; use a T3 Workflow or an external scheduler",
-              });
-              continue;
+            if (oneTime) {
+              contract = oneTime;
+              taskWarning =
+                "recurring monitoring was registered as a watch; immediate work is a one-time task";
+            } else {
+              skipTask = true;
+              taskWarning =
+                "recurring monitoring was registered as a watch; no long-lived worker was created";
             }
-            contract = oneTime;
-            taskWarning =
-              "recurring monitoring was reduced to one one-time task; use a T3 Workflow or external scheduler for ongoing checks";
           }
           let resolved;
           try {
@@ -976,6 +1075,52 @@ export class Leader {
             });
             continue;
           }
+          if (recurring && !hasExplicitWatch) {
+            try {
+              const intervalMs = Math.max(
+                60 * 1000,
+                watchIntervalFor(action, `${originalContract.title} ${originalContract.brief}`),
+              );
+              const expiresMs = Math.max(
+                intervalMs,
+                watchExpiresFor(action, `${originalContract.title} ${originalContract.brief}`),
+              );
+              const watch = addWatch(this.db, {
+                masterThreadId: masterThreadId || null,
+                title: originalContract.title,
+                brief: originalContract.brief,
+                acceptance: originalContract.acceptance,
+                projectId: resolved.project?.id ?? null,
+                projectPath: resolved.projectPath,
+                projectKey: resolved.projectKey,
+                adapter,
+                category: "standard",
+                reviewMode: ["on", "off", "auto"].includes(
+                  String(action.reviewMode || "").toLowerCase(),
+                )
+                  ? String(action.reviewMode).toLowerCase()
+                  : "off",
+                intervalMs,
+                expiresAt: Date.now() + expiresMs,
+              });
+              applied.push({
+                type: "create_watch",
+                ok: true,
+                watchId: watch.id,
+                intervalMs,
+                expiresAt: watch.expires_at,
+                warning: taskWarning,
+              });
+            } catch (error) {
+              applied.push({
+                type: "create_watch",
+                ok: false,
+                error: error.message,
+              });
+            }
+            if (skipTask) continue;
+          }
+          if (skipTask) continue;
           const brief = contract.brief;
           const plan = planTaskModel(this.config, {
             title: contract.title,

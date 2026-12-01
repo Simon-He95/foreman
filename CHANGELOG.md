@@ -6,6 +6,16 @@ All notable changes to Foreman are documented here. The format follows
 
 ## [1.8.4] - 2026-12-01
 
+### Added
+
+- Durable watches: `create_watch` / `foreman watch` schedules a one-shot check
+  or repair task on an interval, persists it in SQLite, prevents overlapping
+  ticks, stops on `WATCH_STOP` or expiry, and uses the normal task start/terminal
+  notifications and thread links. A combined recurring add_task is converted
+  into a one-time immediate task plus a watch; a pure recurring monitor becomes
+  a watch instead of a fake long-lived worker. A crash-recovery repair
+  reschedules a stranded active watch and applies a linked terminal tick once.
+
 ### Fixed
 
 - If an automatic worker route points at a model that T3 does not advertise,
@@ -16,7 +26,7 @@ All notable changes to Foreman are documented here. The format follows
 
 ### Verification
 
-- `npm test`: 108 passing; cross-platform suite: 2 passing.
+- `npm test`: 112 passing; cross-platform suite: 2 passing.
 
 ## [1.8.3] - 2026-12-01
 

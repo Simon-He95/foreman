@@ -753,14 +753,21 @@ async function handle(message) {
       let answer = result.reply;
       const applied = Array.isArray(result.applied) ? result.applied : [];
       const confirmedTaskIds = taskReceiptIds(applied, delegated);
-      const actionWarnings = applied
+      const confirmedWatchIds = applied
         .filter(
           (entry) =>
-            entry?.type === "add_task" && entry?.ok === true && entry?.warning,
+            entry?.type === "create_watch" &&
+            entry?.ok === true &&
+            entry?.watchId,
         )
+        .map((entry) => String(entry.watchId));
+      const actionWarnings = applied
+        .filter((entry) => entry?.ok === true && entry?.warning)
         .map((entry) => String(entry.warning));
       const failedActions = applied.filter(
-        (entry) => entry?.type === "add_task" && entry?.ok === false,
+        (entry) =>
+          ["add_task", "create_watch"].includes(entry?.type) &&
+          entry?.ok === false,
       );
       const links = delegated.filter((entry) => entry.link);
       if (links.length) {
@@ -784,6 +791,9 @@ async function handle(message) {
       if (confirmedTaskIds.length) {
         answer += `\n\n已创建任务：${confirmedTaskIds.join("、")}`;
       }
+      if (confirmedWatchIds.length) {
+        answer += `\n\n已创建定时任务：${confirmedWatchIds.join("、")}`;
+      }
       if (actionWarnings.length) {
         answer += `\n\n注意：${[...new Set(actionWarnings)].join("；")}`;
       }
@@ -798,12 +808,15 @@ async function handle(message) {
       if (
         claimedDispatch &&
         confirmedTaskIds.length === 0 &&
+        confirmedWatchIds.length === 0 &&
         delegated.length === 0
       ) {
         answer += "\n\n⚠️ 没有收到任务创建确认；本次请求没有被派发。请检查主控项目是否在 allowedProjectRoots 内，或重试。";
       }
       if (/(定时|每隔|每\s*\d+\s*分钟|长期监控|轮询|schedule|cron)/i.test(request)) {
-        answer += "\n\n⚠️ Foreman 不负责周期性调度；长期轮询请使用 T3 Workflows 或外部 scheduler。";
+        answer += confirmedWatchIds.length
+          ? "\n\n周期检查已交给 watch；每个 tick 是独立的一次性 task，不会让 worker 长睡。"
+          : "\n\n⚠️ 未创建 watch；周期请求不会继续轮询。请用 create_watch / foreman watch，或使用 T3 Workflows/外部 scheduler。";
       }
       promptUpdate(sessionId, answer);
       reply(id, { stopReason: "end_turn" });
