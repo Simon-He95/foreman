@@ -718,6 +718,13 @@ async function handle(message) {
       });
       const delegated = await delegatePendingTasks(result.applied, session);
       let answer = result.reply;
+      const applied = Array.isArray(result.applied) ? result.applied : [];
+      const confirmedTasks = applied.filter(
+        (entry) => entry?.type === "add_task" && entry?.ok === true && entry?.taskId,
+      );
+      const failedActions = applied.filter(
+        (entry) => entry?.type === "add_task" && entry?.ok === false,
+      );
       const links = delegated.filter((entry) => entry.link);
       if (links.length) {
         answer += `\n\n子任务线程：\n${links
@@ -736,6 +743,29 @@ async function handle(message) {
         answer += `\n\n派发问题：${errors
           .map((entry) => `${entry.taskId || "task"}: ${entry.error}`)
           .join("；")}`;
+      }
+      if (confirmedTasks.length) {
+        answer += `\n\n已创建任务：${confirmedTasks
+          .map((entry) => entry.taskId)
+          .join("、")}`;
+      }
+      if (failedActions.length) {
+        answer += `\n\n派发失败：${failedActions
+          .map((entry) => entry.error || "未知错误")
+          .join("；")}`;
+      }
+      const claimedDispatch = /(已派|已安排|已创建|已下派|dispatched|created (?:a )?task)/i.test(
+        result.reply,
+      );
+      if (
+        claimedDispatch &&
+        confirmedTasks.length === 0 &&
+        delegated.length === 0
+      ) {
+        answer += "\n\n⚠️ 没有收到任务创建确认；本次请求没有被派发。请检查主控项目是否在 allowedProjectRoots 内，或重试。";
+      }
+      if (/(定时|每隔|每\s*\d+\s*分钟|长期监控|轮询|schedule|cron)/i.test(request)) {
+        answer += "\n\n⚠️ Foreman 不负责周期性调度；长期轮询请使用 T3 Workflows 或外部 scheduler。";
       }
       promptUpdate(sessionId, answer);
       reply(id, { stopReason: "end_turn" });

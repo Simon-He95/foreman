@@ -94,6 +94,7 @@ a gap. Do not rerun the entire suite by default.
 | Required check unavailable | CI or a local dependency cannot be run | Mark the criterion `unknown`; do not guess | `needs_human` |
 | Acceptance is absent | The brief is the only specification | Infer the minimum behavior; do not add nice-to-haves | Smallest defensible review |
 | Acceptance conflicts with policy/safety | User asks for something forbidden by `AGENTS.md` or security policy | Preserve the user's deliverable intent in the summary, report the policy conflict, and ask for a decision | `needs_human` |
+| Simple external action | Create one issue, send one message, or perform a read-only lookup; worker result has the URL/result | Do not open a review thread; use the worker result and contract | `done`, with no review cost |
 
 ### Cross-task boundary
 
@@ -172,8 +173,9 @@ the review task or ask the master for details when they need the evidence.
 
 ## Configuration
 
-Default is `auto`: real T3 tasks are reviewed; mock trial tasks are not, unless
-explicitly requested.
+Default is `auto`: only risk-bearing T3 tasks are reviewed; simple read-only or
+single-side-effect tasks are not. Mock trials are not reviewed unless explicitly
+requested.
 
 ```json
 {
@@ -187,12 +189,19 @@ explicitly requested.
 `reviewMode`:
 
 - `off` — never auto-review;
-- `auto` — review T3 tasks, leave mock trials unreviewed;
+- `auto` — review T3 tasks that are code changes, artifact/diff work, have
+  explicit acceptance criteria, or match a high-risk operation; simple issue
+  creation / lookup / one-shot external action skips review;
 - `always` — review every task, including mock tasks.
 
 `reviewProvider` / `reviewModel` / `reviewEffort` pin the reviewer. When omitted,
 the worker target is reused. For high-risk work, point the reviewer at a
 different strong model/provider.
+The decision is recorded as a `review_skipped` event with its reason. A task
+owner can force a second pass with `--review` / `reviewMode: always`, or skip it
+with `--no-review`. A worker thread ending successfully is already sufficient
+evidence for a simple issue creation; opening another model thread there is
+pure cost.
 
 Per-task overrides:
 

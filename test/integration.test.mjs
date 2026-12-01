@@ -2476,6 +2476,56 @@ test("independent review gate completes the parent only after a pass", async () 
   }
 });
 
+test("auto review skips a simple T3 task and records the reason", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir, { adapter: "t3", reviewMode: "auto" });
+  const db = openDb(config.dbPath);
+  const seen = [];
+  const fakeT3 = {
+    leaseMs: 1000,
+    async start(task) {
+      seen.push(task);
+      return { threadId: "simple-worker" };
+    },
+    async poll() {
+      return { state: "done", result: "issue created: https://example.test/1" };
+    },
+  };
+  try {
+    const task = addTask(db, {
+      title: "lookup tracking issue",
+      brief: "Look up the status of one issue in the upstream tracker and return its URL.",
+      adapter: "t3",
+      projectPath: dir,
+      category: "light",
+    });
+    const daemon = new Daemon({
+      db,
+      config,
+      adapters: { t3: fakeT3 },
+      logger: quiet,
+    });
+    await daemon.start();
+    await waitFor(() => {
+      const current = getTask(db, task.id);
+      return current.status === "done" ? current : null;
+    });
+    await daemon.stop();
+    const done = getTask(db, task.id);
+    assert.equal(done.status, "done");
+    assert.equal(done.review_state, null);
+    assert.equal(done.review_task_id, null);
+    assert.equal(seen.length, 1);
+    const skipped = taskEvents(db, task.id).find(
+      (event) => event.type === "review_skipped",
+    );
+    assert.match(skipped.payload.reason, /simple T3 task/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a failed independent review blocks the parent with findings", async () => {
   const dir = tempDir();
   const config = testConfig(dir);
@@ -2568,6 +2618,8 @@ test("auto review covers T3 tasks and keeps the worker worktree in the brief", a
       brief: "change the thing",
       adapter: "t3",
       projectPath: dir,
+      category: "coding",
+      workspaceMode: "never",
     });
     const daemon = new Daemon({
       db,
@@ -3635,6 +3687,17 @@ test("HTTP API requires a token and enforces project roots", async () => {
       body: JSON.stringify({ title: "too-large", brief: "x".repeat(1024 * 1024) }),
     });
     assert.equal(tooLarge.status, 413);
+
+    const masterOutside = await fetch(`${base}/api/ask`, {
+      method: "POST",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({
+        message: "status",
+        masterThreadId: "mcp:outside-master",
+        masterProject: outside,
+      }),
+    });
+    assert.equal(masterOutside.status, 403);
   } finally {
     server.server.closeAllConnections?.();
     await server.close();
@@ -3678,9 +3741,12 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
       receivedAuth = req.headers.authorization || null;
       const payload = JSON.stringify({
         ok: true,
-        reply: ["FOREMAN_ACP_TEST", "FOREMAN_ACP_SECOND", "FOREMAN_ACP_THIRD"][
-          askCount - 1
-        ],
+        reply: [
+          "FOREMAN_ACP_TEST",
+          "FOREMAN_ACP_SECOND",
+          "FOREMAN_ACP_THIRD",
+          "已派两个任务",
+        ][askCount - 1],
         applied: [],
       });
       res.writeHead(200, { "content-type": "application/json" });
@@ -3821,6 +3887,25 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
             );
           }
           if (message.id === 7) {
+            child.stdin.write(
+              `${JSON.stringify({
+                jsonrpc: "2.0",
+                id: 8,
+                method: "session/prompt",
+                params: {
+                  sessionId: messages.find((item) => item.id === 2).result
+                    .sessionId,
+                  prompt: [
+                    {
+                      type: "text",
+                      text: "调查一下 markstream-vue 最近的流量怎么样",
+                    },
+                  ],
+                },
+              })}\n`,
+            );
+          }
+          if (message.id === 8) {
             clearTimeout(timer);
             resolve(messages);
           }
@@ -3835,7 +3920,7 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
         })}\n`,
       );
     });
-    assert.equal(askCount, 3);
+    assert.equal(askCount, 4);
     assert.equal(
       result.find((message) => message.id === 1).result.agentCapabilities
         .loadSession,
@@ -3850,10 +3935,14 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
     const updates = result.filter(
       (message) => message.method === "session/update",
     );
-    assert.equal(updates.length, 3);
+    assert.equal(updates.length, 4);
     assert.match(updates[0].params.update.content.text, /FOREMAN_ACP_TEST/);
     assert.match(updates[1].params.update.content.text, /FOREMAN_ACP_SECOND/);
     assert.match(updates[2].params.update.content.text, /FOREMAN_ACP_THIRD/);
+    assert.match(
+      updates[3].params.update.content.text,
+      /没有收到任务创建确认/,
+    );
     assert.deepEqual(result.find((message) => message.id === 3).result, {
       stopReason: "end_turn",
     });
@@ -3867,6 +3956,9 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
       stopReason: "end_turn",
     });
     assert.deepEqual(result.find((message) => message.id === 7).result, {
+      stopReason: "end_turn",
+    });
+    assert.deepEqual(result.find((message) => message.id === 8).result, {
       stopReason: "end_turn",
     });
     assert.equal(receivedAuth, "Bearer smoke-token");

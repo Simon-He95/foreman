@@ -11,14 +11,58 @@ export function normalizeReviewMode(value, fallback = "auto") {
  * `auto` reviews real T3 work only; mock runs stay cheap unless explicitly
  * requested with `--review` or `reviewMode: always`.
  */
+const REVIEW_RISK_PATTERN =
+  /(merge|deploy|release|migrat|security|auth|delete|destructive|production|force.?push|approve|payment|credential|permission)/i;
+
+/**
+ * Explain whether a task gets a second model pass.
+ *
+ * `auto` is intentionally risk-scoped. A one-shot issue creation or a read-only
+ * lookup is already evidenced by the worker thread and any completion contract;
+ * spending another thread on semantic review only makes simple work slower.
+ * Code changes, artifact/diff work, explicit acceptance, and high-risk
+ * operations keep the independent reviewer.
+ */
+export function reviewDecision(task, config = {}) {
+  if (!task || task.review_of) {
+    return { review: false, reason: "not a user task" };
+  }
+  if (task.review_mode === "off") {
+    return { review: false, reason: "review disabled by task" };
+  }
+  if (task.review_mode === "on") {
+    return { review: true, reason: "review forced by task" };
+  }
+  const mode = normalizeReviewMode(
+    task.review_mode === "auto" ? "auto" : config.reviewMode,
+  );
+  if (mode === "off") return { review: false, reason: "review mode is off" };
+  if (mode === "always") {
+    return { review: true, reason: "review mode is always" };
+  }
+  if (task.adapter !== "t3") {
+    return { review: false, reason: "auto review is for T3 tasks" };
+  }
+  if (task.category === "coding") {
+    return { review: true, reason: "code change" };
+  }
+  if (Number(task.require_diff || 0) === 1) {
+    return { review: true, reason: "diff contract" };
+  }
+  if (task.artifact_path) {
+    return { review: true, reason: "artifact contract" };
+  }
+  if (String(task.acceptance || "").trim()) {
+    return { review: true, reason: "explicit acceptance criteria" };
+  }
+  if (REVIEW_RISK_PATTERN.test(`${task.title || ""} ${task.brief || ""}`)) {
+    return { review: true, reason: "high-risk operation" };
+  }
+  return { review: false, reason: "simple T3 task; worker/contract evidence is enough" };
+}
+
 export function shouldReviewTask(task, config = {}) {
-  if (!task || task.review_of) return false;
-  if (task.review_mode === "off") return false;
-  if (task.review_mode === "on") return true;
-  const mode = normalizeReviewMode(task.review_mode === "auto" ? "auto" : config.reviewMode);
-  if (mode === "off") return false;
-  if (mode === "always") return true;
-  return task.adapter === "t3";
+  return reviewDecision(task, config).review;
 }
 
 export function reviewModeForRequest({ review, noReview } = {}) {

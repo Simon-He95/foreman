@@ -55,6 +55,23 @@ inspect:
 tail -50 ~/.t3/userdata/logs/provider/events.<thread>.log
 ```
 
+## Master says it dispatched but no task appears
+
+Check the actual ledger rather than the prose reply:
+
+```bash
+foreman status
+```
+
+New ACP replies include confirmed task ids and show `派发失败` or
+`没有收到任务创建确认` when the leader returned text without a successful
+`add_task`. Also check that the master project is inside `allowedProjectRoots`;
+an out-of-root master is rejected before it can dispatch work.
+
+If the request is periodic (“every 5 minutes”, “long-term monitor”, “poll”),
+use T3 Workflows or an external scheduler. Foreman does not promise recurring
+polling from a one-off task.
+
 ## No completion notification
 
 ```bash

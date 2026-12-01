@@ -45,6 +45,9 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   terminal history is kept unless explicitly pruned.
 - **Push completions** — terminal states land in an inbox and wake the leader;
   you get one start message and one final receipt, not a thread to babysit.
+- **Truthful dispatch** — confirmed task ids are shown; a prose “dispatched”
+  claim without an `add_task` confirmation is surfaced as a warning. Recurring
+  polling is explicitly routed to T3 Workflows or an external scheduler.
 - **Update awareness** — checks npm every six hours and surfaces a safe,
   task-aware update path; no silent hot replacement of running work.
 - **One answer** — counts and status come from `buildStateCard()`, shared by
@@ -54,10 +57,12 @@ Foreman is the missing operations layer between you and a coding-agent UI:
 - **Workspace isolation** — code tasks use isolated worktrees; uncommitted
   changes are snapshotted without touching your checkout; read-only tasks stay
   visible in the main checkout. See [workspace isolation](docs/workspaces.md).
-- **Verified delivery** — real T3 tasks get an independent acceptance review by
-  default. A pass becomes `done`; a fail or subjective outcome becomes one
-  `blocked` task with a summary and findings, not another thread for you to read.
-  See [the review gate](docs/review-gate.md).
+- **Verified delivery** — risk-bearing T3 tasks (code changes, artifacts/diffs,
+  explicit acceptance, high-risk operations) get an independent acceptance
+  review by default. Simple issue creation or read-only lookups skip it. A
+  pass becomes `done`; a fail or subjective outcome becomes one `blocked` task
+  with a summary and findings, not another thread for you to read. See
+  [the review gate](docs/review-gate.md).
 - **A delivery receipt, not a thread archaeology exercise** — the master receives
   a compact result, acceptance verdict, workspace, and review evidence; full
   review detail stays queryable in the ledger. The complete path from request to
@@ -423,7 +428,7 @@ foreman add "Fix the flaky login test" \
 ```
 
 Use `--no-review` for trivial work, `--review` to force a mock/trial review, or
-set `reviewMode` to `off`, `auto` (default for T3), or `always`. The reviewer
+set `reviewMode` to `off`, `auto` (default; risk-bearing T3 tasks), or `always`. The reviewer
 can be pinned with `reviewProvider` / `reviewModel` / `reviewEffort`. See
 [the verified delivery gate](docs/review-gate.md).
 

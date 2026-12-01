@@ -119,8 +119,10 @@ returns a good result without the token, the task is marked `blocked`, not
 
 ## Verified delivery gate
 
-For real T3 tasks, Foreman can launch a separate review thread after the worker
-finishes. The reviewer gets the original brief, optional `--accept` criteria,
+For risk-bearing T3 tasks, Foreman can launch a separate review thread after
+the worker finishes. Simple issue creation, one-shot external actions, and
+read-only lookups normally skip review; their worker result and any contract are
+already the evidence. The reviewer gets the original brief, optional `--accept` criteria,
 the worker result, and the worker worktree path. It returns `pass`, `fail`, or
 `needs_human`; only `pass` completes the parent. Review children are hidden from
 the user task list but remain in the ledger. See

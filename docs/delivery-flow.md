@@ -102,7 +102,10 @@ the **recorded workspace** — not against the main checkout:
 
 A failed contract becomes `blocked`; it never reaches review as a pass.
 
-A passing task with review enabled creates a hidden review child. The review
+A passing task with review enabled creates a hidden review child. `auto` is
+risk-scoped: simple issue creation, one-shot external actions, and read-only
+lookups normally finish after the worker/contract; they record a
+`review_skipped` event instead of opening another model thread. The review
 prompt receives the original brief, acceptance criteria, worker result, the
 workspace/worktree, and deterministic evidence already checked. The reviewer
 maps overlapping user criteria, `AGENTS.md` policy, and tests into one criterion

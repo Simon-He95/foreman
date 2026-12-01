@@ -13,7 +13,7 @@ import { hasContract, verifyContract } from "./contract.mjs";
 import {
   buildReviewBrief,
   parseReviewResult,
-  shouldReviewTask,
+  reviewDecision,
 } from "./review.mjs";
 import { prepareWorkspace, workspaceTaskPatch } from "./workspace.mjs";
 import {
@@ -1030,12 +1030,14 @@ export class Daemon {
       }
     }
 
-    if (
-      status === "done" &&
-      !fresh.review_task_id &&
-      shouldReviewTask(fresh, this.config)
-    ) {
-      return this.queueReview(fresh, outcome);
+    if (status === "done" && !fresh.review_task_id) {
+      const decision = reviewDecision(fresh, this.config);
+      if (decision.review) return this.queueReview(fresh, outcome);
+      if (fresh.adapter === "t3") {
+        appendEvent(this.db, fresh.id, "review_skipped", {
+          reason: decision.reason,
+        });
+      }
     }
 
     const ts = Date.now();

@@ -38,7 +38,7 @@ import {
   workerAssignments,
   workerSnapshot,
 } from "./worker-broker.mjs";
-import { validateArtifactPath } from "./projects.mjs";
+import { resolveProjectPath, validateArtifactPath } from "./projects.mjs";
 import {
   assertT3ProviderId,
   mergeModelRoutes,
@@ -1110,12 +1110,13 @@ export function startServer({ db, config, daemon, leader, logger = console }) {
         const masterThreadId = body.masterThreadId
           ? String(body.masterThreadId).slice(0, 300)
           : null;
-        if (masterThreadId && body.masterProject) {
-          setMasterProject(
-            db,
-            masterThreadId,
+        let masterProject = null;
+        if (body.masterProject) {
+          masterProject = resolveProjectPath(
+            config,
             String(body.masterProject).slice(0, 1000),
           );
+          if (masterThreadId) setMasterProject(db, masterThreadId, masterProject);
         }
         let leaderOverride =
           body.leader && typeof body.leader === "object"

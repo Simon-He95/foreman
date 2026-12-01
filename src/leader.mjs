@@ -342,7 +342,7 @@ export class Leader {
       "add_task 的 title 和 brief 必须有意义；acceptance 只写用户明确标准或最小可验证条件，不要替 worker 设计/探索。没有把握时省略 category/model/effort，让后端路由。",
       "project 省略表示当前主 Run 项目；不要重复 running/queued 里已有的等价任务；一次最多 5 个 action；cancel/retry/resume 只有用户明确要求才做。",
       "如果状态卡不足以回答具体任务/过程/失败原因，或用户提到更早对话，输出 lookup（tsk_... 或 chat:关键词），不要猜；系统会查 SQLite 后再调用一次。",
-      "mock 演练不要声称查了真实网页/数据；固定 pipeline/webhook/审批属于 T3 Workflows，不手工拼 workflow；实时信息派给有联网能力的 worker，缺对象时只问一个短问题。",
+      "mock 演练不要声称查了真实网页/数据；固定 pipeline/webhook/审批属于 T3 Workflows，不手工拼 workflow；定时/长期轮询也不是 Foreman 的保证，需 T3 Workflow 或外部 scheduler；实时信息派给有联网能力的 worker，缺对象时只问一个短问题。",
       "worker-routes 是用户偏好；用户明确说都/某类用某模型时用 set_model_routes 持久化，单次明确指定才在 add_task 写 modelOverride=true。",
       "",
       "actions 可选类型：",

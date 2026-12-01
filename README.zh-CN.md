@@ -29,10 +29,11 @@ Foreman 补的是你和编码 Agent UI 之间的运维层：
 - **持久账本**：任务、租约、attempt、事件、inbox、对话全部落 SQLite；进程重启不会忘记谁在跑。
 - **租约而不是猜测**：worker 静默不等于完成；心跳丢失会重新排队或失败。
 - **完成推送**：终态进入 inbox 并唤醒 leader；你会收到一条开始消息和一条最终回执，不需要守 thread。
+- **真实派发**：只展示真实 task id；没有 `add_task` 确认的“已派”话术会明确告警；定时轮询交给 T3 Workflows 或外部 scheduler。
 - **唯一答案**：计数和任务摘要统一由 `buildStateCard()` 生成，leader、面板、API、通知共用。
 - **完成契约**：可选 token、非空 artifact、内容标记或 git diff，避免“回复了 DONE 但没干活”。
 - **工作区隔离**：代码任务默认走独立 worktree；未提交改动会生成不触碰主 checkout 的快照；只读任务留在主 checkout。详见 [工作区隔离](docs/workspaces.md)。
-- **验收闭环**：真实 T3 任务默认会跑一轮独立验收；通过才 `done`，失败或需要主观判断时只留下一个 `blocked` 任务和结论，不需要你逐个打开 thread。详见 [验收门](docs/review-gate.md)。
+- **验收闭环**：高风险 T3 任务（代码/artifact/显式验收/危险操作）默认会跑独立验收；普通 issue 创建或只读查询跳过。通过才 `done`，失败或需要主观判断时只留下一个 `blocked` 任务和结论。详见 [验收门](docs/review-gate.md)。
 - **一次任务一张回执**：主会话收到紧凑的结果、验收结论、工作区和 review 证据；完整 review 明细留在账本里，按需查询。从请求到通知的完整路径见 [交付流程](docs/delivery-flow.md)。
 - **验收不重复劳动**：验收会先把用户验收标准、`AGENTS.md`/项目策略和测试门槛合并成一张标准表；当前工作区上新鲜的定向证据直接复用，默认不重跑整套测试。详见 [验收去重](docs/review-gate.md#acceptance-precedence-and-deduplication)。
 - **可选的 T3 Lineage**：子任务可以在 T3 的 Lineage 里查看，方便调试；但“一个会话”体验不依赖逐个打开 thread。
@@ -347,8 +348,10 @@ thread id reattach。关掉 T3 则 worker thread 也会消失。macOS 需要 24/
 
 ## 验收闭环
 
-真实 T3 任务默认会经过独立验收：reviewer 拿到 brief、`--accept` 标准、
-worker 结果和 worker worktree，输出 `pass`、`fail` 或 `needs_human`。通过才
+高风险 T3 任务默认会经过独立验收：代码/artifact/显式验收/危险操作会开
+reviewer；普通 issue 创建或只读查询默认跳过。reviewer 拿到 brief、
+`--accept` 标准、worker 结果和 worker worktree，输出 `pass`、`fail` 或
+`needs_human`。通过才
 完成；失败或需要人工判断时，只留下一个 `blocked` 任务和简短的验收结论。
 验收子任务不进入用户任务列表，但完整保留在账本里供审计。验收会把用户标准、
 项目策略和测试门槛合并成一张表；当前工作区上新鲜的定向证据直接复用，默认不重跑
@@ -361,7 +364,7 @@ foreman add "修复 flaky login 测试" \
 ```
 
 琐碎任务用 `--no-review`；mock/trial 想强制验收用 `--review`；全局可用
-`reviewMode=off|auto|always` 控制，`auto` 默认只验收 T3 任务。reviewer 的
+`reviewMode=off|auto|always` 控制，`auto` 默认只验收有风险的 T3 任务（代码/artifact/显式验收/危险操作）。reviewer 的
 provider/model 可用 `reviewProvider` / `reviewModel` / `reviewEffort` 固定。
 详见 [验收门](docs/review-gate.md)。
 

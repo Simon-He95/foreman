@@ -83,6 +83,12 @@ A future automatic escalation policy should choose a stronger main model for
 ambiguous/high-risk turns. Until then, choose `leaderModel` per master and use a
 separate high-risk master if a deployment needs that separation.
 
+The ACP surface does not trust a prose claim of dispatch. When a turn creates
+tasks it appends the actual task ids; failed `add_task` actions are shown as
+`派发失败`; if the reply says “已派” but no task was confirmed, it appends a
+warning. A periodic-monitoring request also gets a warning because recurring
+polling belongs to T3 Workflows or an external scheduler, not `add_task`.
+
 ## Context budget
 
 Long-running sessions need a context budget, not a giant prompt:
