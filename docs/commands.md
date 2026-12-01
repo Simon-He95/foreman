@@ -269,7 +269,7 @@ running task is never killed by this command.
 ## Release (maintainers)
 
 For a future version from an older package version, use the bumping release
-flow. For the prepared `1.8.1` tree, `package.json` is already `1.8.1`; do not
+flow. For the prepared `1.8.2` tree, `package.json` is already `1.8.2`; do not
 run the bumping script. Use the manual publish/tag commands in
 [maintainers.md](maintainers.md).
 

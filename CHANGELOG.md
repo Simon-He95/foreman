@@ -4,6 +4,24 @@ All notable changes to Foreman are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.2] - 2026-12-01
+
+### Fixed
+
+- No-project/Scratch masters are valid control surfaces again; only task project
+  paths are validated against `allowedProjectRoots`. This restores dispatch from
+  a master created without a T3 project.
+- Start and terminal notifications include the worker and review thread links,
+  so top-level cross-project fallback tasks remain directly reachable even when
+  T3 has no native parent/child lineage to display in the side panel.
+- Verified with the full 107-test suite and cross-platform checks.
+
+### Known boundary
+
+- T3 native side-panel lineage is still available only for a master and task in
+  the same T3 project. Cross-project tasks run as top-level threads with
+  notification links and an explicit fallback message.
+
 ## [1.8.1] - 2026-12-01
 
 ### Added
