@@ -50,8 +50,9 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   polling is explicitly routed to T3 Workflows or an external scheduler.
 - **Update awareness** — checks npm every six hours and surfaces a safe,
   task-aware update path; no silent hot replacement of running work.
-- **One answer** — counts and status come from `buildStateCard()`, shared by
-  the leader, dashboard, API, and notifications.
+- **One answer** — counts and status come from the same SQLite ledger; the CLI
+  and dashboard use the full state card, while the leader gets a compact,
+  budgeted version.
 - **Proof of work** — optional completion contracts: a token, a non-empty
   artifact, an artifact marker, or a git diff.
 - **Workspace isolation** — code tasks use isolated worktrees; uncommitted
@@ -59,8 +60,10 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   visible in the main checkout. See [workspace isolation](docs/workspaces.md).
 - **Verified delivery** — risk-bearing T3 tasks (code changes, artifacts/diffs,
   explicit acceptance, high-risk operations) get an independent acceptance
-  review by default. Simple issue creation or read-only lookups skip it. A
-  pass becomes `done`; a fail or subjective outcome becomes one `blocked` task
+  review by default. Simple issue creation, messages, and read-only lookups
+  skip it; an external action is not promoted to review just because workspace
+  isolation created a worktree for it. A pass becomes `done`; a fail or
+  subjective outcome becomes one `blocked` task
   with a summary and findings, not another thread for you to read. See
   [the review gate](docs/review-gate.md).
 - **A delivery receipt, not a thread archaeology exercise** — the master receives

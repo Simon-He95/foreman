@@ -26,7 +26,7 @@ npm audit --omit=dev
 | Cancellation truthfulness | live-thread cancel is blocked until T3 confirms stop; queued cancel still completes; T3 RPC force-stop is covered by a real smoke |
 | Workspace isolation | clean worktree, artifact/brief-intent worktree, dirty tracked/untracked snapshots, read-only main, no-git/never fail-closed, contract/review inspect the workspace |
 | Review acceptance deduplication | one criterion map, evidence freshness/reuse, skip full suite by default, cross-task boundary, evidence provenance, compact receipts |
-| Main Run contract | requires a meaningful brief; accepts optional acceptance; compact dispatcher prompt/state; recurring-monitor rejection; unsupported tier-effort fallback; minimal model target |
+| Main Run contract | requires a meaningful brief; accepts optional acceptance; compact dispatcher prompt/state; prompt budget/lookup clipping; historical task lookup; recurring-monitor rejection; unsupported tier-effort fallback; minimal model target |
 | Verified delivery | risk-scoped automatic T3 review, external-only skip, simple-task skip with reason, explicit mock review, pass/fail verdicts, worktree context, master-project root guard (new and stored bindings), ACP delegated task-id receipts |
 | HTTP API | auth, Host/Origin checks, body limits, project roots, task actions, dashboard add fallback, `/api/state`, `/api/setup` |
 | Idempotency | DB-level duplicate, HTTP first/duplicate response, CLI `add --idempotency-key`, dashboard-generated key |
@@ -182,6 +182,24 @@ a writing task mislabeled `light`; both now have deterministic fixes and tests.
 This dogfood is evidence for the workflow, not a claim that every small model is
 safe for every request. See [main-run.md](main-run.md) and
 [delivery-flow.md](delivery-flow.md#recorded-main-run-dogfood).
+
+### Prompt budget, history lookup, and original case
+
+On 2026-12-01 a source-level ACP run used the compact leader prompt, a real
+`dim` leader, the real T3 worker adapter, and the review gate:
+
+- the original PR #717 / MR !2419 request produced two real tasks;
+- both external changes were already merged, so no duplicate approve/merge was
+  attempted;
+- both worker tasks completed and both independent reviews returned `pass`;
+- the master received actual task ids and the recurring-monitor warning;
+- the temporary control-plane ledger was removed after the run.
+
+The same verification included a populated 16-task ledger and a 30k-character
+lookup: the leader prompt stayed within `promptBudgetChars`, and an older task
+that was absent from the compact state card was recovered by task-title lookup.
+These are source-level integration checks; they do not claim that every provider
+or every machine has the same external credentials.
 
 ### Workspace isolation, contract, and review
 

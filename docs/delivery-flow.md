@@ -225,9 +225,10 @@ What does reach the master is a bounded receipt:
 `notifyMaster` sends them. `notifyDetail: "full"` is an explicit opt-in for a
 longer receipt; it still does not copy the reviewer's raw transcript. The
 leader's internal context is similarly bounded: auto-wake payloads are clipped,
-and the recent-done section of the state card shows a short result and review
-summary, not the full review JSON. Full details remain queryable from SQLite/API
-by task id and through the master's task lookup.
+The full CLI/dashboard state card shows a short result and review summary in
+recent done; the compact leader state card keeps only recent task titles and
+review state so it stays inside its prompt budget. Full details remain queryable
+from SQLite/API by task id and through the master's task lookup.
 
 The ACP master also recognizes `📣 Foreman：` notification messages and ends that
 T3 turn without calling the leader, so a receipt does not create a second leader

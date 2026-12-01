@@ -18,6 +18,7 @@
   "leaderChoices": [],
   "leaderTickMs": 20000,
   "leaderAutoDestructive": false,
+  "promptBudgetChars": 16000,
   "forceProvider": null,
   "forceModel": null,
   "workerModelRoutes": null,

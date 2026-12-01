@@ -30,7 +30,7 @@ Foreman 补的是你和编码 Agent UI 之间的运维层：
 - **租约而不是猜测**：worker 静默不等于完成；心跳丢失会重新排队或失败。
 - **完成推送**：终态进入 inbox 并唤醒 leader；你会收到一条开始消息和一条最终回执，不需要守 thread。
 - **真实派发**：只展示真实 task id；没有 `add_task` 确认的“已派”话术会明确告警；定时轮询交给 T3 Workflows 或外部 scheduler。
-- **唯一答案**：计数和任务摘要统一由 `buildStateCard()` 生成，leader、面板、API、通知共用。
+- **唯一答案**：计数和任务摘要统一来自 SQLite 账本；CLI/面板使用完整状态卡，leader 使用有预算的紧凑状态卡。
 - **完成契约**：可选 token、非空 artifact、内容标记或 git diff，避免“回复了 DONE 但没干活”。
 - **工作区隔离**：代码任务默认走独立 worktree；未提交改动会生成不触碰主 checkout 的快照；只读任务留在主 checkout。详见 [工作区隔离](docs/workspaces.md)。
 - **验收闭环**：高风险 T3 任务（代码/artifact/显式验收/危险操作）默认会跑独立验收；普通 issue 创建或只读查询跳过。通过才 `done`，失败或需要主观判断时只留下一个 `blocked` 任务和结论。详见 [验收门](docs/review-gate.md)。
@@ -364,7 +364,7 @@ foreman add "修复 flaky login 测试" \
 ```
 
 琐碎任务用 `--no-review`；mock/trial 想强制验收用 `--review`；全局可用
-`reviewMode=off|auto|always` 控制，`auto` 默认只验收有风险的 T3 任务（代码/artifact/显式验收/危险操作）。reviewer 的
+`reviewMode=off|auto|always` 控制，`auto` 默认只验收有风险的 T3 任务（代码/代码 worktree/artifact/diff/显式验收/高风险）。简单 issue、消息和只读查询默认跳过；外部 issue 即使因为 workspace isolation 建了 worktree，也不会仅因 worktree 被强制 review。reviewer 的
 provider/model 可用 `reviewProvider` / `reviewModel` / `reviewEffort` 固定。
 详见 [验收门](docs/review-gate.md)。
 

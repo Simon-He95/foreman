@@ -268,12 +268,17 @@ running task is never killed by this command.
 
 ## Release (maintainers)
 
+For a future version from an older package version, use the bumping release
+flow. For the prepared `1.8.0` tree, `package.json` is already `1.8.0`; do not
+run the bumping script. Use the manual publish/tag commands in
+[maintainers.md](maintainers.md).
+
 ```bash
 npm run release
 npm run release:dry
 ```
 
-`release` uses bumpp for the version prompt, publishes to npm, verifies the
-registry, and commits/tags/pushes. By default npm uses its browser/security-key
-2FA flow (`--auth web`). For a non-interactive or authenticator fallback, pass
-`--auth otp --otp <code>` or set `NPM_OTP`.
+`release` uses bumpp for the version prompt from an older package version,
+publishes to npm, verifies the registry, and commits/tags/pushes. By default npm
+uses its browser/security-key 2FA flow (`--auth web`). For a non-interactive or
+authenticator fallback, pass `--auth otp --otp <code>` or set `NPM_OTP`.

@@ -86,8 +86,9 @@ separate high-risk master if a deployment needs that separation.
 The ACP surface does not trust a prose claim of dispatch. When a turn creates
 tasks it appends the actual task ids; failed `add_task` actions are shown as
 `派发失败`; if the reply says “已派” but no task was confirmed, it appends a
-warning. A periodic-monitoring request also gets a warning because recurring
-polling belongs to T3 Workflows or an external scheduler, not `add_task`.
+warning. A recurring-monitoring action is rejected by the control plane (or
+warned on the ACP surface) because polling belongs to T3 Workflows or an external
+scheduler, not `add_task`.
 
 ## Prompt budget
 
@@ -102,10 +103,11 @@ monitoring, retries, action limits, workspace choice), it belongs in code, not
 in another instruction paragraph. Prompt changes should be reviewed against a
 size and behavior test, just like code changes.
 
-`promptBudgetChars` (default 16000) is a hard ceiling for the assembled prompt.
-If lookup/events/chat push it over budget, recent chat is dropped first, then
+`promptBudgetChars` (default 16000) bounds optional prompt context. If
+lookup/events/chat push it over budget, recent chat is dropped first, then
 recent events, then lookup is clipped with an explicit truncated marker. The
-current user message is never silently truncated by this budget.
+current user message is protected from this trimming; if the base contract plus
+the user message itself exceeds the configured budget, the message wins.
 
 ## Context compaction and historical tasks
 
