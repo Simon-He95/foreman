@@ -663,7 +663,7 @@ export class Leader {
       "【输出合同】",
       "只输出一个 JSON 对象，不要 markdown 围栏或额外文字：",
       '{"reply":"回答用户当前问题，最多 6 行；状态只在被问时给","lookup":null,"actions":[]}',
-      "add_task 需要 title 和 brief；acceptance 只写用户明确标准或最小可验证条件；没有把握时省略 category/model/effort，让后端路由。",
+      "add_task 需要 title 和 brief；deliverable 写清最终用户可见的答案/产物（结论、报告、patch、merge/commit 等），不要只写“完成”；acceptance 只写用户明确标准或最小可验证条件；没有把握时省略 category/model/effort，让后端路由。",
       "project 省略表示当前主 Run 项目；不要重复 running/queued 中已有的等价任务；一次最多 5 个 action；cancel/retry/resume 只有用户明确要求才做。",
       "信息不足或用户提到更早对话，输出 lookup（tsk_... 或 chat:关键词），不要猜；系统查 SQLite 后会再调用一次。",
       "周期/盯评论请求使用 create_watch；用户改频率/到期时间用 update_watch；暂停/恢复/取消用 pause_watch/resume_watch/cancel_watch。用户不需要去 terminal；状态卡里有 watch id。立即修复可同时 add_task + create_watch。不要把周期轮询塞进一个长时间 worker。",
