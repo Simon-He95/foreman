@@ -1037,6 +1037,13 @@ export class Daemon {
       action: "marked_lost",
     });
     this.stats.lost += 1;
+    appendInbox(this.db, "task_failed", fresh.id, {
+      title: fresh.title,
+      error: why,
+      threadId,
+      adapter: fresh.adapter,
+      status: "lost",
+    });
     this.logger.warn(`[daemon] lost ${fresh.id}: ${why}`);
     notifyMaster(
       this.db,
@@ -1064,6 +1071,12 @@ export class Daemon {
         appendEvent(this.db, parent.id, "review_blocked", {
           reviewTaskId: fresh.id,
           reason: reasonText,
+        });
+        appendInbox(this.db, "needs_human", parent.id, {
+          title: parent.title,
+          error: reasonText,
+          review: { state: "needs_human", summary: reasonText },
+          status: "blocked",
         });
         notifyMaster(
           this.db,

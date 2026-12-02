@@ -2004,12 +2004,11 @@ test("expired lease with a missing thread is marked lost instead of restarted", 
       ),
     );
     assert.equal(daemon.stats.lost, 1);
-    assert.equal(
-      unconsumedInbox(db).some(
-        (item) => item.kind === "task_failed" && item.task_id === task.id,
-      ),
-      false,
+    const lostReceipt = unconsumedInbox(db).find(
+      (item) => item.kind === "task_failed" && item.task_id === task.id,
     );
+    assert.ok(lostReceipt);
+    assert.equal(lostReceipt.payload?.status, "lost");
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -2396,7 +2395,10 @@ printf '%s\n' "$@" > ${JSON.stringify(out)}
       logger: quiet,
     });
     await loop.tick();
-    await waitFor(() => (fs.existsSync(out) ? true : null));
+    await waitFor(() => {
+      const text = fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "";
+      return /THE_ANSWER/.test(text) ? text : null;
+    });
     assert.equal(received.trigger, "completion_report");
     assert.equal(received.reportOnly, true);
     const args = fs.readFileSync(out, "utf8");
@@ -2447,7 +2449,10 @@ test("leader loop falls back to the worker conclusion when report generation fai
       logger: quiet,
     });
     await loop.tick();
-    await waitFor(() => (fs.existsSync(out) ? true : null));
+    await waitFor(() => {
+      const text = fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "";
+      return /FALLBACK_ANSWER/.test(text) ? text : null;
+    });
     const args = fs.readFileSync(out, "utf8");
     assert.match(args, /📋 交付报告/);
     assert.match(args, /FALLBACK_ANSWER/);
