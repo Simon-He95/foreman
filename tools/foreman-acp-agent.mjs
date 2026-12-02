@@ -729,7 +729,15 @@ async function handle(message) {
     }
     const notifyPattern =
       /^\[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat\.\]\s*📣 Foreman：/;
+    const reportPattern =
+      /^\[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat\.\]\s*📣 Foreman：📋/;
     const request = stripToolPreamble(userRequestOf(text)).trim();
+    if (reportPattern.test(text) || request.startsWith("📣 Foreman：📋")) {
+      const report = request.replace(/^📣 Foreman：/, "").trim();
+      if (report) promptUpdate(sessionId, report);
+      reply(id, { stopReason: "end_turn" });
+      return;
+    }
     if (notifyPattern.test(text) || request.startsWith("📣 Foreman：")) {
       reply(id, { stopReason: "end_turn" });
       return;

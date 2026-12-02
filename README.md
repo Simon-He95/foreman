@@ -44,12 +44,17 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   T3 threads are reconciled and marked `lost` rather than silently restarted;
   terminal history is kept unless explicitly pruned.
 - **Push completions** — terminal states land in an inbox and wake the leader;
-  you get one start message and one final receipt, not a thread to babysit.
+  you get one start message and one conclusion-first delivery report, not a
+  thread to babysit.
 - **Truthful dispatch** — confirmed task ids are shown; a prose “dispatched”
   claim without an `add_task` confirmation is surfaced as a warning. Recurring
   checks are registered as durable watches, not long-lived worker loops.
 - **Update awareness** — checks npm every six hours and surfaces a safe,
   task-aware update path; no silent hot replacement of running work.
+- **Delivery, not just completion** — when a task finishes, Foreman returns a
+  conclusion-first report in the main conversation, including evidence and
+  review state; the user does not have to ask a second time. See
+  [delivery](docs/delivery.md).
 - **One answer** — counts and status come from the same SQLite ledger; the CLI
   and dashboard use the full state card, while the leader gets a compact,
   budgeted version.
@@ -71,7 +76,7 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   cadence (10m → 20m), pause, resume, or cancel in one master sentence; the
   `foreman watch` CLI is optional administration. See
   [watches](docs/watches.md).
-- **A delivery receipt, not a thread archaeology exercise** — the master receives
+- **A delivery report, not a thread archaeology exercise** — the master receives
   a compact result, acceptance verdict, workspace, and review evidence; full
   review detail stays queryable in the ledger. The complete path from request to
   notification is in [the delivery flow](docs/delivery-flow.md).

@@ -5,6 +5,7 @@ import {
   cancelQueuedWatchTasks,
   dueWatches,
   getMasterFc,
+  getMeta,
   getTask,
   getWatch,
   getWorkerModelRoutes,
@@ -916,6 +917,11 @@ export class Daemon {
                 thread_link: started.link,
                 thread_id: started.threadId,
               }),
+              this.config.deliveryReport !== false &&
+              task.master_thread_id &&
+              task.master_thread_id === getMeta(this.db, "master_thread_id")
+                ? "完成后我会直接给出结论报告。"
+                : null,
             ]
               .filter(Boolean)
               .join("\n"),
@@ -1262,19 +1268,33 @@ export class Daemon {
     const blockers = reviewBlockers(parsed, fullDetail ? 3 : 2);
     const resultLimit = fullDetail ? 700 : 180;
     const summaryLimit = fullDetail ? 900 : 320;
-    const passReceipt = [
-      `✅ 验收通过：${parent.title}（${parent.id}）`,
-      `结果：${shortText(parent.result || parsed.summary, resultLimit)}`,
-      `验收摘要：${shortText(parsed.summary, summaryLimit)}`,
-      `验收：pass · ${reviewChecksReceipt(parsed)}`,
-      `工作区：${workspaceReceipt(parent)}`,
-      threadReceipt(parent),
-      threadReceipt(review, "验收线程"),
-      fullDetail
-        ? `耗时：${formatDuration(ts - (parent.started_at || parent.created_at))}`
-        : null,
-      "需要完整过程或细节，直接在主会话里问 Foreman。",
-    ].filter(Boolean);
+    const deliveryMode =
+      this.config.deliveryReport !== false &&
+      parent.master_thread_id &&
+      parent.master_thread_id === getMeta(this.db, "master_thread_id") &&
+      !parent.watch_id;
+    const passReceipt = deliveryMode
+      ? [
+          `✅ 验收通过：${parent.title}（${parent.id}）`,
+          `验收：pass · ${reviewChecksReceipt(parsed)}`,
+          `工作区：${workspaceReceipt(parent)}`,
+          threadReceipt(parent),
+          threadReceipt(review, "验收线程"),
+          "结论报告正在生成，将发送到主会话。",
+        ].filter(Boolean)
+      : [
+          `✅ 验收通过：${parent.title}（${parent.id}）`,
+          `结果：${shortText(parent.result || parsed.summary, resultLimit)}`,
+          `验收摘要：${shortText(parsed.summary, summaryLimit)}`,
+          `验收：pass · ${reviewChecksReceipt(parsed)}`,
+          `工作区：${workspaceReceipt(parent)}`,
+          threadReceipt(parent),
+          threadReceipt(review, "验收线程"),
+          fullDetail
+            ? `耗时：${formatDuration(ts - (parent.started_at || parent.created_at))}`
+            : null,
+          "需要完整过程或细节，直接在主会话里问 Foreman。",
+        ].filter(Boolean);
     const blockedReceipt = [
       parsed.verdict === "fail"
         ? `⛔ 验收未通过：${parent.title}（${parent.id}）`
@@ -1444,16 +1464,29 @@ export class Daemon {
         effort: fresh.effort,
       });
       this.logger.info(`[daemon] done ${fresh.id} "${fresh.title}"`);
+      const deliveryMode =
+        this.config.deliveryReport !== false &&
+        fresh.master_thread_id &&
+        fresh.master_thread_id === getMeta(this.db, "master_thread_id") &&
+        !fresh.watch_id;
+      const doneNotice = deliveryMode
+        ? [
+            `${fresh.adapter === "mock" ? "🧪 MOCK " : ""}✅ 完成：${fresh.title}（${fresh.id}）· ${formatDuration(ts - (fresh.started_at || fresh.created_at))}`,
+            `工作区：${workspaceReceipt(fresh)}`,
+            threadReceipt(fresh) || "执行线程：-",
+            "结论报告正在生成，将发送到主会话。",
+          ].filter(Boolean).join("\n")
+        : `${
+            fresh.adapter === "mock" ? "🧪 MOCK " : ""
+          }✅ 完成：${fresh.title}（${fresh.id}）· ${formatDuration(ts - (fresh.started_at || fresh.created_at))}\n${shortText(asText(outcome.result) || "", this.config.notifyDetail === "full" ? 1200 : 220)}\n工作区：${workspaceReceipt(fresh)}\n${threadReceipt(fresh) || "执行线程：-"}\n\n${
+            fresh.adapter === "mock"
+              ? "这是演练结果，不是真实执行。需要真实数据请在 foreman.config.json 设置 adapter=t3，并把 default project adapter 切到 t3。"
+              : "需要完整过程或细节，直接在主会话里问 Foreman。"
+          }`;
       notifyMaster(
         this.db,
         this.config,
-        `${
-          fresh.adapter === "mock" ? "🧪 MOCK " : ""
-        }✅ 完成：${fresh.title}（${fresh.id}）· ${formatDuration(ts - (fresh.started_at || fresh.created_at))}\n${shortText(asText(outcome.result) || "", this.config.notifyDetail === "full" ? 1200 : 220)}\n工作区：${workspaceReceipt(fresh)}\n${threadReceipt(fresh) || "执行线程：-"}\n\n${
-          fresh.adapter === "mock"
-            ? "这是演练结果，不是真实执行。需要真实数据请在 foreman.config.json 设置 adapter=t3，并把 default project adapter 切到 t3。"
-            : "需要完整过程或细节，直接在主会话里问 Foreman。"
-        }`,
+        doneNotice,
         fresh.master_thread_id,
       );
     } else if (status === "failed") {

@@ -17,7 +17,7 @@ npm pack --dry-run
 npm audit --omit=dev
 ```
 
-`npm test` currently covers 124 tests, including:
+`npm test` currently covers 131 tests, including:
 
 | Area | Representative coverage |
 | --- | --- |
@@ -28,6 +28,7 @@ npm audit --omit=dev
 | Workspace isolation | clean worktree, artifact/brief-intent worktree, dirty tracked/untracked snapshots, read-only main, no-git/never fail-closed, contract/review inspect the workspace |
 | Review acceptance deduplication | one criterion map, evidence freshness/reuse, skip full suite by default, cross-task boundary, evidence provenance, compact receipts |
 | Main Run contract | requires a meaningful task brief; accepts optional acceptance; compact dispatcher prompt/state; prompt budget/lookup clipping; historical task lookup; durable watches for recurring checks and in-place `update_watch` cadence; combined fix/monitor as one-time task plus watch; unavailable automatic route fallback; unsupported tier-effort fallback; minimal model target |
+| Completion delivery | conclusion-first fallback report, failed/blocked reports, leader-loop report delivery, report fallback when the leader fails, task deliverable in the worker brief, ACP `📋 交付报告` assistant update, direct time answer without dispatch |
 | Verified delivery | risk-scoped automatic T3 review, external-only skip, simple-task skip with reason, explicit mock review, pass/fail verdicts, worktree context, task-project root guard; No-project/Scratch master accepted, ACP delegated task-id receipts, worker/review notification links |
 | HTTP API | auth, Host/Origin checks, body limits, project roots, task actions, dashboard add fallback, `/api/state`, `/api/setup` |
 | Idempotency | DB-level duplicate, HTTP first/duplicate response, CLI `add --idempotency-key`, dashboard-generated key |

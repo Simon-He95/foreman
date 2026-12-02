@@ -9,6 +9,10 @@ import { fileURLToPath } from "node:url";
 import { createAdapter, createAdapterRegistry } from "../src/adapters/index.mjs";
 import { T3Adapter } from "../src/adapters/t3.mjs";
 import { ensureAuthToken, hashToken, tokenMatches } from "../src/auth.mjs";
+import {
+  DELIVERY_REPORT_MARKER,
+  buildFallbackDeliveryReport,
+} from "../src/delivery.mjs";
 import { loadConfig } from "../src/config.mjs";
 import { verifyContract } from "../src/contract.mjs";
 import { Daemon } from "../src/daemon.mjs";
@@ -73,7 +77,7 @@ import { reconcileT3Threads } from "../src/reconcile.mjs";
 import { resolveProjectPath, validateArtifactPath } from "../src/projects.mjs";
 import { ensureDefaultProject, resolveTaskProject } from "../src/registry.mjs";
 import { startServer } from "../src/server.mjs";
-import { buildStateCard, ruleReply } from "../src/state.mjs";
+import { buildLeaderStateCard, buildStateCard, ruleReply } from "../src/state.mjs";
 import { checkForUpdate, compareVersions, readUpdateCache } from "../src/update.mjs";
 import { claimTasksForWorker, registerWorker } from "../src/worker-broker.mjs";
 import { WORKER_PROTOCOL_VERSION } from "../src/protocol.mjs";
@@ -2253,6 +2257,236 @@ test("leader prompt stays compact with a populated ledger", async () => {
       `budgeted prompt was ${huge.length}, budget ${config.promptBudgetChars}`,
     );
     assert.match(huge, /lookup truncated/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a direct time question is answered without dispatching a task", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const result = await leader.turn({
+      message: "现在几点？",
+      trigger: "user",
+    });
+    assert.match(result.reply, /^现在是 /);
+    assert.equal(result.applied.length, 0);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM tasks").get().count,
+      0,
+    );
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("fallback delivery reports lead with the worker conclusion", () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const task = addTask(db, {
+      title: "查询仓库创建日期",
+      brief: "查一下仓库创建日期",
+      adapter: "mock",
+      projectPath: dir,
+    });
+    updateTask(db, task.id, {
+      status: "done",
+      result: "仓库创建于 2025-05-22。",
+      review_verdict: "pass",
+      review_summary: "日期与 API 结果一致",
+    });
+    const report = buildFallbackDeliveryReport(db, [
+      { kind: "task_completed", task_id: task.id },
+    ]);
+    assert.match(report, /^📋 交付报告/);
+    assert.match(report, /仓库创建于 2025-05-22/);
+    assert.doesNotMatch(report, /问 Foreman/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("fallback delivery reports preserve failed and blocked outcomes", () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const failed = addTask(db, {
+      title: "failed lookup",
+      brief: "Look up the thing",
+      adapter: "mock",
+      projectPath: dir,
+    });
+    updateTask(db, failed.id, {
+      status: "failed",
+      error: "external service unavailable",
+    });
+    const blocked = addTask(db, {
+      title: "needs approval",
+      brief: "Make a change",
+      adapter: "mock",
+      projectPath: dir,
+    });
+    updateTask(db, blocked.id, {
+      status: "blocked",
+      error: "waiting for human approval",
+    });
+    const report = buildFallbackDeliveryReport(db, [
+      { kind: "task_failed", task_id: failed.id },
+      { kind: "needs_human", task_id: blocked.id },
+    ]);
+    assert.match(report, /未交付（failed）：external service unavailable/);
+    assert.match(report, /未交付：waiting for human approval/);
+    assert.match(report, /下一步：/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("leader loop turns a completed task into a delivered report", async () => {
+  const dir = tempDir();
+  const out = path.join(dir, "notify-args.txt");
+  const script = path.join(dir, "fake-t3.sh");
+  fs.writeFileSync(
+    script,
+    `#!/bin/sh
+printf '%s\n' "$@" > ${JSON.stringify(out)}
+`,
+    { mode: 0o755 },
+  );
+  const config = testConfig(dir, { t3Bin: script });
+  const db = openDb(config.dbPath);
+  try {
+    setMeta(db, "master_thread_id", "master-report");
+    const task = addTask(db, {
+      title: "report task",
+      brief: "Answer the question",
+      adapter: "mock",
+      projectPath: dir,
+    });
+    updateTask(db, task.id, {
+      status: "done",
+      result: "THE_ANSWER",
+      review_verdict: "pass",
+      review_summary: "verified",
+    });
+    appendInbox(db, "task_completed", task.id, {
+      title: task.title,
+      result: "THE_ANSWER",
+    });
+    let received = null;
+    const loop = new LeaderLoop({
+      leader: {
+        async turn(options) {
+          received = options;
+          return { reply: "结论：THE_ANSWER", fallback: false };
+        },
+      },
+      db,
+      config,
+      logger: quiet,
+    });
+    await loop.tick();
+    await waitFor(() => (fs.existsSync(out) ? true : null));
+    assert.equal(received.trigger, "completion_report");
+    assert.equal(received.reportOnly, true);
+    const args = fs.readFileSync(out, "utf8");
+    assert.match(args, /📣 Foreman：📋 交付报告/);
+    assert.match(args, /THE_ANSWER/);
+    assert.equal(unconsumedInbox(db).length, 0);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("leader loop falls back to the worker conclusion when report generation fails", async () => {
+  const dir = tempDir();
+  const out = path.join(dir, "notify-args.txt");
+  const script = path.join(dir, "fake-t3.sh");
+  fs.writeFileSync(
+    script,
+    `#!/bin/sh\nprintf '%s\n' "$@" > ${JSON.stringify(out)}\n`,
+    { mode: 0o755 },
+  );
+  const config = testConfig(dir, { t3Bin: script });
+  const db = openDb(config.dbPath);
+  try {
+    setMeta(db, "master_thread_id", "master-fallback");
+    const task = addTask(db, {
+      title: "fallback task",
+      brief: "Answer the question",
+      adapter: "mock",
+      projectPath: dir,
+    });
+    updateTask(db, task.id, {
+      status: "done",
+      result: "FALLBACK_ANSWER",
+    });
+    appendInbox(db, "task_completed", task.id, {
+      title: task.title,
+      result: "FALLBACK_ANSWER",
+    });
+    const loop = new LeaderLoop({
+      leader: {
+        async turn() {
+          throw new Error("leader unavailable");
+        },
+      },
+      db,
+      config,
+      logger: quiet,
+    });
+    await loop.tick();
+    await waitFor(() => (fs.existsSync(out) ? true : null));
+    const args = fs.readFileSync(out, "utf8");
+    assert.match(args, /📋 交付报告/);
+    assert.match(args, /FALLBACK_ANSWER/);
+    assert.equal(unconsumedInbox(db).length, 0);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a deliverable is appended to the worker brief", async () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    const leader = new Leader({ db, config, logger: quiet });
+    const applied = await leader.applyActions([
+      {
+        type: "add_task",
+        title: "brief delivery",
+        brief: "Do the work",
+        deliverable: "Give the boss a conclusion",
+        projectPath: dir,
+      },
+    ]);
+    const task = getTask(db, applied[0].taskId);
+    assert.match(task.brief, /【用户可见交付物】Give the boss a conclusion/);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("leader state card includes current time for direct answers", () => {
+  const dir = tempDir();
+  const config = testConfig(dir);
+  const db = openDb(config.dbPath);
+  try {
+    assert.match(buildLeaderStateCard(db, config), /NOW:/);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -4818,6 +5052,25 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
             );
           }
           if (message.id === 8) {
+            child.stdin.write(
+              `${JSON.stringify({
+                jsonrpc: "2.0",
+                id: 9,
+                method: "session/prompt",
+                params: {
+                  sessionId: messages.find((item) => item.id === 2).result
+                    .sessionId,
+                  prompt: [
+                    {
+                      type: "text",
+                      text: "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\n📣 Foreman：📋 交付报告\nDELIVERY_ACP_ANSWER",
+                    },
+                  ],
+                },
+              })}\n`,
+            );
+          }
+          if (message.id === 9) {
             clearTimeout(timer);
             resolve(messages);
           }
@@ -4847,7 +5100,7 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
     const updates = result.filter(
       (message) => message.method === "session/update",
     );
-    assert.equal(updates.length, 4);
+    assert.equal(updates.length, 5);
     assert.match(updates[0].params.update.content.text, /FOREMAN_ACP_TEST/);
     assert.match(updates[1].params.update.content.text, /FOREMAN_ACP_SECOND/);
     assert.match(updates[2].params.update.content.text, /FOREMAN_ACP_THIRD/);
@@ -4855,6 +5108,11 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
       updates[3].params.update.content.text,
       /没有收到任务创建确认/,
     );
+    assert.match(
+      updates[4].params.update.content.text,
+      /📋 交付报告/,
+    );
+    assert.match(updates[4].params.update.content.text, /DELIVERY_ACP_ANSWER/);
     assert.deepEqual(result.find((message) => message.id === 3).result, {
       stopReason: "end_turn",
     });
@@ -4871,6 +5129,9 @@ test("Foreman ACP provider forwards prompts to /api/ask", async () => {
       stopReason: "end_turn",
     });
     assert.deepEqual(result.find((message) => message.id === 8).result, {
+      stopReason: "end_turn",
+    });
+    assert.deepEqual(result.find((message) => message.id === 9).result, {
       stopReason: "end_turn",
     });
     assert.equal(receivedAuth, "Bearer smoke-token");

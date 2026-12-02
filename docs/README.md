@@ -91,3 +91,5 @@ interface.
 - [Watches](watches.md) — durable periodic checks without a long-lived worker.
 
 - [Watch design](watch-design.md) — internal data model, tick algorithm, recovery, and failure semantics.
+
+- [Delivery reports](delivery.md) — completion-to-answer flow, direct answers, and context bounds.

@@ -1268,6 +1268,7 @@ async function commandUp(flags) {
     );
   }
   const adapters = createAdapterRegistry(config);
+  if (flags["no-leader-loop"]) config.deliveryReport = false;
   const daemon = new Daemon({ db, config, adapters, logger });
   const leader = new Leader({ db, config, daemon, logger });
   const leaderLoop = new LeaderLoop({
@@ -1348,6 +1349,9 @@ async function commandDaemon(flags) {
   const { config, db } = open(overridesFromFlags(flags));
   const logger = makeLogger("[daemon]");
   const adapters = createAdapterRegistry(config);
+  // This process has no leader loop to compose a delivery report; keep the
+  // complete task receipt in the daemon notification.
+  config.deliveryReport = false;
   const daemon = new Daemon({ db, config, adapters, logger });
   acquirePid(config);
   try {

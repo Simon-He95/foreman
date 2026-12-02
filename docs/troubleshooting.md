@@ -258,3 +258,5 @@ still shows generic values after changing a provider's capabilities, restart T3
 and reopen the model picker. For dima DeepSeek V4.1 Flash the registered choices
 are `none`, `high`, and `max`. If the FC picker still shows one shared effort
 list for every model, restart T3 so it reloads the per-model `_meta` metadata.
+
+If a completion card says the report is being generated but no report appears, check that the leader loop is running and `deliveryReport` is enabled. `foreman daemon` and `foreman up --no-leader-loop` intentionally use raw task receipts.

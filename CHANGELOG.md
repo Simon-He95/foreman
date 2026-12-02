@@ -4,7 +4,7 @@ All notable changes to Foreman are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [1.8.5] - 2026-12-01
+## [1.9.0] - 2026-12-01
 
 ### Added
 
@@ -29,10 +29,22 @@ All notable changes to Foreman are documented here. The format follows
   catch-up run, network/start failures pause the watch instead of starting a
   second worker, and stop/pause/trigger failures persist an inbox item so a
   dropped T3 notification can be recovered after reconnect.
+- Completion delivery: after a task finishes, the leader loop turns the bounded
+  task result/review into a conclusion-first report, delivered to the main
+  conversation through the ACP report marker. Failed/blocked outcomes are
+  explicitly marked as not delivered; multiple tasks are grouped by request and
+  worker transcripts stay out of the main context.
+- Direct answers: trivial current-time/date questions are answered by the leader
+  without dispatching a worker, and task briefs can carry an explicit
+  `deliverable` for the final user-visible result.
+- Delivery fallback: if the leader backend fails, times out, or returns only a
+  status, a deterministic report is built from the task result/error/review. Raw
+  completion receipts remain for `deliveryReport: false`, daemon-only mode, and
+  `--no-leader-loop`.
 
 ### Verification
 
-- `npm test`: 124 passing; cross-platform suite: 2 passing.
+- `npm test`: 131 passing; cross-platform suite: 2 passing.
 
 ## [1.8.4] - 2026-12-01
 

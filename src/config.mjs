@@ -328,8 +328,8 @@ export function loadConfig(overrides = {}) {
     leaderChoices: pick("leaderChoices", "FOREMAN_LEADER_CHOICES", null),
     leaderEffort: pick("leaderEffort", "FOREMAN_LEADER_EFFORT", null),
     leaderTickMs: num(
-      pick("leaderTickMs", "FOREMAN_LEADER_TICK_MS", 20000),
-      20000,
+      pick("leaderTickMs", "FOREMAN_LEADER_TICK_MS", 5000),
+      5000,
     ),
     leaderModel: pick("leaderModel", "FOREMAN_LEADER_MODEL", null),
     leaderAutoDestructive: bool(
@@ -357,6 +357,10 @@ export function loadConfig(overrides = {}) {
     notifyDetail: String(
       pick("notifyDetail", "FOREMAN_NOTIFY_DETAIL", "compact"),
     ).toLowerCase(),
+    deliveryReport: bool(
+      pick("deliveryReport", "FOREMAN_DELIVERY_REPORT", true),
+      true,
+    ),
     claudeBin: resolveClaudeBin(
       cwd,
       pick("claudeBin", "FOREMAN_CLAUDE_BIN", null),
@@ -522,6 +526,7 @@ export function publicConfig(config) {
     reviewModel,
     reviewEffort,
     notifyDetail,
+    deliveryReport,
     claudeBin,
     codexBin,
     codexModel,
@@ -581,6 +586,7 @@ export function publicConfig(config) {
     reviewModel,
     reviewEffort,
     notifyDetail,
+    deliveryReport,
     claudeBin,
     codexBin,
     codexModel,

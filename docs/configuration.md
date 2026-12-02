@@ -42,12 +42,13 @@ foreman init
 | `leaderModel` | `FOREMAN_LEADER_MODEL` | default FC model |
 | `leaderEffort` | `FOREMAN_LEADER_EFFORT` | default FC effort; passed to Codex/dima/T3 leaders, ignored by the `dim` CLI because it has no effort flag |
 | `leaderChoices` | `FOREMAN_LEADER_CHOICES` | optional explicit FC choices: `{provider, model, label}`; merged with T3 discovery |
-| `leaderTickMs` | `FOREMAN_LEADER_TICK_MS` | automatic wake interval |
+| `leaderTickMs` | `FOREMAN_LEADER_TICK_MS` | automatic wake/report polling interval; default `5000`ms |
 | `leaderTimeoutMs` | `FOREMAN_LEADER_TIMEOUT_MS` | per-turn leader backend timeout; default `120000`; a timeout falls back to a rule report, not a fake dispatch |
 | `promptBudgetChars` | `FOREMAN_PROMPT_BUDGET_CHARS` | leader prompt character budget; default `16000`; optional lookup/events/chat are dropped or clipped first, never the user request |
 | `reviewMode` | `FOREMAN_REVIEW_MODE` | `off`, `auto` (default; risk-bearing T3 tasks), or `always` |
 | `reviewProvider` / `reviewModel` / `reviewEffort` | `FOREMAN_REVIEW_PROVIDER` / `FOREMAN_REVIEW_MODEL` / `FOREMAN_REVIEW_EFFORT` | optional independent reviewer target; defaults to the worker target |
 | `notifyDetail` | `FOREMAN_NOTIFY_DETAIL` | `compact` (default) keeps the master receipt bounded; `full` includes the long result/summary. Full review JSON stays in the ledger in both cases |
+| `deliveryReport` | `FOREMAN_DELIVERY_REPORT` | `true` (default) composes a conclusion-first report after task completion; `false` falls back to raw task receipts. Requires the leader loop; `foreman daemon` and `--no-leader-loop` force raw receipts |
 
 ## T3
 

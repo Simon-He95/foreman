@@ -297,6 +297,7 @@ export function buildLeaderStateCard(
     `GOAL: ${config.goal}`,
     `MASTER: ${selectedMasterThreadId || "(unknown)"} @ ${shortPath(config, masterProject)}`,
     `FC: ${selectedFc ? `${selectedFc.provider} / ${selectedFc.model} / ${selectedFc.effort || "auto"}` : `${config.leaderProvider || config.leaderMode} / ${config.leaderModel || "config default"} / ${config.leaderEffort || "auto"}`}`,
+    `NOW: ${new Date().toLocaleString("zh-CN", { hour12: false })}`,
     `ROUTES: ${modelRouteText(routes)}`,
     `MODE: adapter=${config.adapter} execution=${config.executionMode}`,
     `PROJECTS: ${listProjects(db).map((project) => project.name).join(", ") || "(none)"}`,

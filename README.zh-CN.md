@@ -28,14 +28,16 @@ Foreman 补的是你和编码 Agent UI 之间的运维层：
 - **首启一键绑定**：未绑定主会话时，Dashboard 会检查 T3，并可一键创建/绑定主控，不需要手工拼命令。
 - **持久账本**：任务、租约、attempt、事件、inbox、对话全部落 SQLite；进程重启不会忘记谁在跑。
 - **租约而不是猜测**：worker 静默不等于完成；心跳丢失会重新排队或失败。
-- **完成推送**：终态进入 inbox 并唤醒 leader；你会收到一条开始消息和一条最终回执，不需要守 thread。
+- **完成推送**：终态进入 inbox 并唤醒 leader；你会收到一条开始消息和一份结论报告，不需要守 thread。
+- **交付报告**：任务完成后，Foreman 在主会话直接给结论、依据、产物和风险，而不是只显示“完成”；简单问题直接回答，不派 worker。详见 [delivery](docs/delivery.md)。
+
 - **持久 watch**：周期性检查由 SQLite 持久化 watch 每隔一段时间创建一个一次性 task，不会让一个 worker 睡 24 小时；创建、改频率（10m → 20m）、暂停、恢复、取消都可以在主会话一句话完成，`foreman watch` 只是可选的管理命令。详见 [watches](docs/watches.md)。
 - **真实派发**：只展示真实 task id；没有 `add_task`/`create_watch` 确认的“已派”话术会明确告警；周期检查注册为持久 watch，而不是长生命周期 worker。
 - **唯一答案**：计数和任务摘要统一来自 SQLite 账本；CLI/面板使用完整状态卡，leader 使用有预算的紧凑状态卡。
 - **完成契约**：可选 token、非空 artifact、内容标记或 git diff，避免“回复了 DONE 但没干活”。
 - **工作区隔离**：代码任务默认走独立 worktree；未提交改动会生成不触碰主 checkout 的快照；只读任务留在主 checkout。详见 [工作区隔离](docs/workspaces.md)。
 - **验收闭环**：高风险 T3 任务（代码/artifact/显式验收/危险操作）默认会跑独立验收；普通 issue 创建或只读查询跳过。通过才 `done`，失败或需要主观判断时只留下一个 `blocked` 任务和结论。详见 [验收门](docs/review-gate.md)。
-- **一次任务一张回执**：主会话收到紧凑的结果、验收结论、工作区和 review 证据；完整 review 明细留在账本里，按需查询。从请求到通知的完整路径见 [交付流程](docs/delivery-flow.md)。
+- **一次任务一份交付报告**：主会话收到结论、依据、验收结果和必要链接；完整执行明细留在账本里，按需查询。从请求到报告的完整路径见 [交付流程](docs/delivery-flow.md)。
 - **验收不重复劳动**：验收会先把用户验收标准、`AGENTS.md`/项目策略和测试门槛合并成一张标准表；当前工作区上新鲜的定向证据直接复用，默认不重跑整套测试。详见 [验收去重](docs/review-gate.md#acceptance-precedence-and-deduplication)。
 - **可选的 T3 Lineage**：子任务可以在 T3 的 Lineage 里查看，方便调试；但“一个会话”体验不依赖逐个打开 thread。
 
