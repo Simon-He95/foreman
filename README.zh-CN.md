@@ -386,24 +386,28 @@ T3 worker 在隔离工作区执行
         ↓
 completion contract（token / artifact / diff）
         ↓
-独立 review thread：标准去重 + 证据复用 + 补缺检查
+风险任务才进入独立 review（内部审计视图）：标准去重 + 证据复用 + 补缺检查
         ↓
 pass → done；fail / needs_human → blocked
         ↓
-inbox + 一条最终回执 → 主会话
+inbox + 短状态回执 → 主会话
+        ↓
+leader 生成交付报告 → 主会话结论
 ```
 
-主会话只收到开始消息和最终回执；worker thread、review thread、事件详情都在
-账本里，需要时直接问主会话。一次真实回执示例：
+主会话只收到开始消息、短状态回执和交付报告；worker thread、review thread、事件详情都在
+账本里，需要时直接问主会话。review thread 是内部/管理视图，不再从用户通知里链接。
+
+一次交付报告示例：
 
 ```text
-📣 Foreman：✅ 验收通过：Fix expired-session redirect（tsk_...）
-结果：DONE
-验收摘要：过期会话回到登录页；有效会话回到原页面；改动只涉及 auth 和测试。
-验收：pass · 复用 1 项 · 新跑 2 项 · 跳过 1 项
-工作区：隔离 worktree（dirty snapshot；主 checkout 未动）
-验收线程：tsk_...
-需要完整过程或细节，直接在主会话里问 Foreman。
+📋 交付报告
+
+## Fix expired-session redirect（tsk_...）
+结论：过期会话回到登录页；有效会话仍能回到原页面。
+依据：回归测试通过；独立验收 pass。
+产物：auth change + test；主 checkout 未改动。
+下一步：无需额外动作。
 ```
 
 完整流程图、失败/人工判断分支、实际 dogfood 记录和通知模板见

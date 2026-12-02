@@ -73,9 +73,10 @@ top-level worker, the master reply says so, and the T3 side panel has no native
 parent/child relation to show. Open or create the master in the task's project
 before expecting the clickable child/lineage experience.
 
-The control plane now adds the worker `执行线程` and review `验收线程` links to
-start and terminal notifications, so a fallback task is still directly
-inspectable even when T3 has no native lineage.
+The control plane adds the worker `执行线程` link to start and terminal
+notifications, so a fallback task is still directly inspectable even when T3
+has no native lineage. Review threads are internal/admin views; their links are
+not included in user notifications, and the delivery report carries the verdict.
 
 ## Links
 

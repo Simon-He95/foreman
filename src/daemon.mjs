@@ -108,6 +108,35 @@ function reviewChecksReceipt(parsed) {
   return parts.length ? parts.join(" · ") : "未记录检查明细";
 }
 
+function reviewDisplayResult(reviewStatus, parsed, error) {
+  if (reviewStatus !== "done") {
+    return `验收未完成（${reviewStatus}）\n${shortText(error || "review worker did not finish", 1200)}`;
+  }
+  const lines = [
+    `验收：${parsed.verdict || "unknown"}`,
+    `摘要：${shortText(parsed.summary || "未提供摘要", 1200)}`,
+  ];
+  const criteria = Array.isArray(parsed.criteria) ? parsed.criteria : [];
+  if (criteria.length) {
+    lines.push("判定依据：");
+    for (const item of criteria.slice(0, 8)) {
+      const evidence = item.evidence
+        ? ` — ${shortText(item.evidence, 260)}`
+        : "";
+      lines.push(
+        `- [${item.status || "unknown"}] ${shortText(item.criterion, 240)}${evidence}`,
+      );
+    }
+  }
+  lines.push(`检查：${reviewChecksReceipt(parsed)}`);
+  const blockers = reviewBlockers(parsed, 5);
+  if (blockers) {
+    lines.push("需要处理：");
+    lines.push(blockers);
+  }
+  return lines.join("\n");
+}
+
 function reviewBlockers(parsed, max = 3) {
   return (parsed?.findings || [])
     .filter((finding) => finding.severity === "blocker" || finding.severity === "major")
@@ -1106,7 +1135,7 @@ export class Daemon {
     let review;
     try {
       review = addTask(this.db, {
-        title: `Review: ${fresh.title}`.slice(0, 200),
+        title: `内审（内部）：${fresh.title}`.slice(0, 200),
         brief: buildReviewBrief(reviewed),
         adapter: fresh.adapter,
         projectPath: fresh.project_path,
@@ -1213,7 +1242,7 @@ export class Daemon {
     const error = reviewStatus === "done" ? null : asText(outcome.error);
     updateTask(this.db, review.id, {
       status: reviewStatus,
-      result: asText(outcome.result),
+      result: reviewDisplayResult(reviewStatus, parsed, error),
       error,
       review_state: parsed.state,
       review_verdict: parsed.verdict,
@@ -1292,7 +1321,6 @@ export class Daemon {
           `验收：pass · ${reviewChecksReceipt(parsed)}`,
           `工作区：${workspaceReceipt(parent)}`,
           threadReceipt(parent),
-          threadReceipt(review, "验收线程"),
           "结论报告正在生成，将发送到主会话。",
         ].filter(Boolean)
       : [
@@ -1302,7 +1330,6 @@ export class Daemon {
           `验收：pass · ${reviewChecksReceipt(parsed)}`,
           `工作区：${workspaceReceipt(parent)}`,
           threadReceipt(parent),
-          threadReceipt(review, "验收线程"),
           fullDetail
             ? `耗时：${formatDuration(ts - (parent.started_at || parent.created_at))}`
             : null,
@@ -1317,7 +1344,6 @@ export class Daemon {
       `验收：${parsed.verdict} · ${reviewChecksReceipt(parsed)}`,
       `工作区：${workspaceReceipt(parent)}`,
       threadReceipt(parent),
-      threadReceipt(review, "验收线程"),
       "需要完整过程或细节，直接在主会话里问 Foreman。",
     ].filter(Boolean);
     const notification = (passed ? passReceipt : blockedReceipt).join("\n");

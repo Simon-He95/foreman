@@ -174,7 +174,6 @@ With `deliveryReport: true`, the operational receipt is deliberately short:
 📣 Foreman：✅ 验收通过：Fix expired-session redirect（tsk_01J8X...）
 验收：pass · 复用 1 项 · 新跑 2 项 · 跳过 1 项
 工作区：隔离 worktree（dirty snapshot；主 checkout 未动）
-验收线程：tsk_01J8Y...
 结论报告正在生成，将发送到主会话。
 ```
 
@@ -273,8 +272,9 @@ delivered to the Foreman master thread.
 
 The following recorded messages predate the `deliveryReport` default and show
 the raw-receipt fallback; current successful tasks add the bounded delivery
-report described above. Actual messages read back from the T3 thread (paths
-shortened by the verifier):
+report described above, and older receipts may still show review-thread links
+that current notifications suppress. Actual messages read back from the T3
+thread (paths shortened by the verifier):
 
 ```text
 📣 Foreman：▶️ 开始：Fix expired-session redirect (dogfood)（tsk_mx3xocj0_ee49c1）

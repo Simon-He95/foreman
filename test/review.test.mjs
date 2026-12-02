@@ -112,6 +112,20 @@ test("auto review skips simple T3 work but reviews mutating worktrees", () => {
   assert.equal(simple.review, false);
   assert.match(simple.reason, /simple T3 task/);
 
+  const acceptedLookup = reviewDecision(
+    {
+      adapter: "t3",
+      title: "查仓库创建日期",
+      brief: "查到日期并给出依据",
+      acceptance: "给出可核实的日期",
+      category: "deep",
+      workspace_kind: "main",
+    },
+    { reviewMode: "auto" },
+  );
+  assert.equal(acceptedLookup.review, false);
+  assert.match(acceptedLookup.reason, /simple T3 task/);
+
   const worktree = reviewDecision(
     {
       adapter: "t3",

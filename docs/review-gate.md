@@ -46,7 +46,10 @@ needs_human → blocked for a human decision
 
 The review is a separate T3 thread. The parent task stays visible as one task;
 the review child is an implementation detail and is excluded from the dashboard
-and task totals. Its thread id and result remain in the ledger for audit.
+and task totals. It is not linked from user notifications; the delivery report
+contains the verdict and a short evidence summary. The full review JSON remains
+in the ledger for audit, while the review task's user-visible result is rendered
+as a human-readable verdict.
 
 ## What the reviewer checks
 
@@ -190,14 +193,15 @@ requested.
 
 - `off` — never auto-review;
 - `auto` — review T3 tasks that are code changes, use an isolated worktree for
-  code, have artifact/diff work, have explicit acceptance criteria, or match a
-  high-risk operation; simple issue creation / lookup / one-shot external action
-  skips review;
+  code, have artifact/diff work, or match a high-risk operation; simple issue
+  creation / lookup / Q&A / one-shot external action skips review. Acceptance
+  criteria alone do not trigger review;
 - `always` — review every task, including mock tasks.
 
 An external issue/message action remains skipped even if workspace isolation
 created a worktree for it; the worktree is not by itself evidence of a code
-change. Explicit acceptance and high-risk keywords still take precedence.
+change. High-risk keywords still take precedence; an explicit `--review` or
+`reviewMode: on` is the intentional override for simple work.
 
 `reviewProvider` / `reviewModel` / `reviewEffort` pin the reviewer. When omitted,
 the worker target is reused. For high-risk work, point the reviewer at a

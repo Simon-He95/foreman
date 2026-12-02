@@ -64,12 +64,14 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   changes are snapshotted without touching your checkout; read-only tasks stay
   visible in the main checkout. See [workspace isolation](docs/workspaces.md).
 - **Verified delivery** — risk-bearing T3 tasks (code changes, artifacts/diffs,
-  explicit acceptance, high-risk operations) get an independent acceptance
-  review by default. Simple issue creation, messages, and read-only lookups
-  skip it; an external action is not promoted to review just because workspace
-  isolation created a worktree for it. A pass becomes `done`; a fail or
-  subjective outcome becomes one `blocked` task
-  with a summary and findings, not another thread for you to read. See
+  high-risk operations, or explicit `--review`) get an independent acceptance
+  review by default. Simple issue creation, messages, read-only lookups, and
+  Q&A skip it; an external action is not promoted to review just because
+  workspace isolation created a worktree for it. Acceptance criteria alone do
+  not create a second thread. A pass becomes `done`; a fail or subjective
+  outcome becomes one `blocked` task with a summary and findings. Review
+  threads are internal/admin views and are not linked from user notifications;
+  the delivery report contains the verdict and evidence. See
   [the review gate](docs/review-gate.md).
 - **Durable watches** — periodic checks are SQLite-backed watches that create
   fresh one-shot tasks, never a worker that sleeps for 24 hours. Create, change

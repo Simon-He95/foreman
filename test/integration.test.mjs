@@ -3590,7 +3590,8 @@ test("independent review gate completes the parent only after a pass", async () 
     assert.equal(review.review_of, task.id);
     assert.equal(review.status, "done");
     assert.match(review.brief, /the worker result is present/);
-    assert.match(review.result, /"verdict":"pass"/);
+    assert.match(review.result, /验收：pass/);
+    assert.doesNotMatch(review.result, /"verdict"/);
     assert.ok(
       unconsumedInbox(db).some(
         (item) =>

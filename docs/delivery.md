@@ -76,6 +76,12 @@ The leader receives a compact envelope containing title, brief, result, error,
 review verdict/summary, artifact, and task id. It does not receive the full
 conversation or every poll event.
 
+Review is opt-in by risk, not an automatic tax on every request. Read-only
+lookups, Q&A, simple messages, and acceptance-only tasks skip it. When a review
+is warranted, its thread is an internal/admin detail: user notifications do not
+link it, and its user-visible result is a human-readable verdict rather than the
+raw JSON schema. The delivery report carries the verdict and evidence.
+
 ## Direct answers
 
 Not every request should become a task. When the answer is available from the

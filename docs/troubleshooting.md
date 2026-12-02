@@ -90,10 +90,11 @@ the same project. A Scratch master (or any other-project master) falls back to a
 top-level T3 worker; the task still runs, but the T3 side panel cannot show a
 parent/child relationship. Create/open a master in the task project.
 
-Foreman 1.8.1 also includes `执行线程` / `验收线程` links in start and terminal
+Current releases include the worker `执行线程` link in start and terminal
 notifications, so the worker remains directly reachable even for a cross-project
-fallback. If those links are absent, the running process is still the old 1.8.0
-build; install/restart it.
+fallback. Review threads are internal/admin views and are not linked from user
+notifications; the delivery report carries the verdict and evidence. If links
+are absent, the running process is an older build; install/restart it.
 
 ## No completion notification
 

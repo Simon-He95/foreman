@@ -29,8 +29,8 @@ function externalOnly(task) {
  * `auto` is intentionally risk-scoped. A one-shot issue creation or a read-only
  * lookup is already evidenced by the worker thread and any completion contract;
  * spending another thread on semantic review only makes simple work slower.
- * Code changes, artifact/diff work, explicit acceptance, and high-risk
- * operations keep the independent reviewer.
+ * Code changes, artifact/diff work, and high-risk operations keep the
+ * independent reviewer; acceptance alone does not.
  */
 export function reviewDecision(task, config = {}) {
   if (!task || task.review_of) {
@@ -55,7 +55,12 @@ export function reviewDecision(task, config = {}) {
   if (task.category === "coding") {
     return { review: true, reason: "code change" };
   }
-  if (task.workspace_kind === "worktree" && !externalOnly(task)) {
+  const text = `${task.title || ""} ${task.brief || ""}`;
+  if (
+    task.workspace_kind === "worktree" &&
+    !externalOnly(task) &&
+    CODE_CHANGE_PATTERN.test(text)
+  ) {
     return { review: true, reason: "isolated worktree change" };
   }
   if (Number(task.require_diff || 0) === 1) {
@@ -64,9 +69,9 @@ export function reviewDecision(task, config = {}) {
   if (task.artifact_path) {
     return { review: true, reason: "artifact contract" };
   }
-  if (String(task.acceptance || "").trim()) {
-    return { review: true, reason: "explicit acceptance criteria" };
-  }
+  // Acceptance is a contract for the result, not a reason to spend another
+  // model/thread on a read-only answer. Mutating work is already covered by
+  // category/worktree/diff/artifact checks above.
   if (REVIEW_RISK_PATTERN.test(`${task.title || ""} ${task.brief || ""}`)) {
     return { review: true, reason: "high-risk operation" };
   }

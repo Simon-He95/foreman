@@ -41,6 +41,10 @@ All notable changes to Foreman are documented here. The format follows
   status, a deterministic report is built from the task result/error/review. Raw
   completion receipts remain for `deliveryReport: false`, daemon-only mode, and
   `--no-leader-loop`.
+- Review ergonomics: `auto` review no longer triggers on acceptance alone; it is
+  reserved for code/artifact/diff/high-risk work or explicit review. Review
+  tasks render a human-readable verdict (the raw JSON stays in the ledger), and
+  review-thread links are not included in user notifications.
 
 ### Verification
 
