@@ -20,6 +20,15 @@ worker 线程只是执行细节，你不需要逐个打开。
 
 ![Foreman 控制面板](docs/assets/dashboard-live.png)
 
+## 1.9 的体验变化
+
+Foreman 1.9 是“先回答，再谈执行”，不是“先回执，再等结论”：
+
+- **能答就直接答** — 问候、当前时间/日期由主会话直接回答，不建 task，也不建 review thread。
+- **一次开始，一份结论** — 任务开始时有一条回执，结束时只有一份结论报告；交付报告开启后，终态回执被合并进报告，不再和答案抢注意力。
+- **只在值得的地方验收** — 代码、artifact/diff、高风险操作和显式 `--review` 才进入独立验收；简单查询、消息和 Q&A 跳过。验收线程是内部/审计视图，用户看到的是 verdict、证据和检查计数，不是裸 JSON。
+- **报告自带证据** — 结论、依据、产物、验收结果、复用/新跑/跳过计数和下一步都在同一份报告里。
+
 Foreman 补的是你和编码 Agent UI 之间的运维层：
 
 - **一个主会话**：长存活的主会话是唯一入口，接新需求、推动队列、在一个对话里汇总整个集群。
@@ -28,7 +37,7 @@ Foreman 补的是你和编码 Agent UI 之间的运维层：
 - **首启一键绑定**：未绑定主会话时，Dashboard 会检查 T3，并可一键创建/绑定主控，不需要手工拼命令。
 - **持久账本**：任务、租约、attempt、事件、inbox、对话全部落 SQLite；进程重启不会忘记谁在跑。
 - **租约而不是猜测**：worker 静默不等于完成；心跳丢失会重新排队或失败。
-- **完成推送**：终态进入 inbox 并唤醒 leader；你会收到一条开始消息和一份结论报告，不需要守 thread。
+- **完成推送**：终态进入 inbox 并唤醒 leader；你会收到一条开始消息和一份结论报告，不需要守 thread，也不需要把终态回执和报告分开读。
 - **交付报告**：任务完成后，Foreman 在主会话直接给结论、依据、产物和风险，而不是只显示“完成”；简单问题直接回答，不派 worker。详见 [delivery](docs/delivery.md)。
 
 - **持久 watch**：周期性检查由 SQLite 持久化 watch 每隔一段时间创建一个一次性 task，不会让一个 worker 睡 24 小时；创建、改频率（10m → 20m）、暂停、恢复、取消都可以在主会话一句话完成，`foreman watch` 只是可选的管理命令。详见 [watches](docs/watches.md)。
@@ -36,8 +45,8 @@ Foreman 补的是你和编码 Agent UI 之间的运维层：
 - **唯一答案**：计数和任务摘要统一来自 SQLite 账本；CLI/面板使用完整状态卡，leader 使用有预算的紧凑状态卡。
 - **完成契约**：可选 token、非空 artifact、内容标记或 git diff，避免“回复了 DONE 但没干活”。
 - **工作区隔离**：代码任务默认走独立 worktree；未提交改动会生成不触碰主 checkout 的快照；只读任务留在主 checkout。详见 [工作区隔离](docs/workspaces.md)。
-- **验收闭环**：高风险 T3 任务（代码/artifact/显式验收/危险操作）默认会跑独立验收；普通 issue 创建或只读查询跳过。通过才 `done`，失败或需要主观判断时只留下一个 `blocked` 任务和结论。详见 [验收门](docs/review-gate.md)。
-- **一次任务一份交付报告**：主会话收到结论、依据、验收结果和必要链接；完整执行明细留在账本里，按需查询。从请求到报告的完整路径见 [交付流程](docs/delivery-flow.md)。
+- **验收闭环**：代码、artifact/diff、危险操作和显式 `--review` 的 T3 任务默认会跑独立验收；普通 Q&A、消息、issue 创建和只读查询跳过。通过才 `done`，失败或需要主观判断时只留下一个 `blocked` 任务和结论。验收线程不进入用户任务列表，也不链接到通知。详见 [验收门](docs/review-gate.md)。
+- **一次任务一份交付报告**：主会话收到结论、依据、验收结果、复用/新跑/跳过计数和必要链接；终态回执并入报告，完整执行明细留在账本里，按需查询。从请求到报告的完整路径见 [交付流程](docs/delivery-flow.md)。
 - **验收不重复劳动**：验收会先把用户验收标准、`AGENTS.md`/项目策略和测试门槛合并成一张标准表；当前工作区上新鲜的定向证据直接复用，默认不重跑整套测试。详见 [验收去重](docs/review-gate.md#acceptance-precedence-and-deduplication)。
 - **可选的 T3 Lineage**：子任务可以在 T3 的 Lineage 里查看，方便调试；但“一个会话”体验不依赖逐个打开 thread。
 
@@ -390,13 +399,12 @@ completion contract（token / artifact / diff）
         ↓
 pass → done；fail / needs_human → blocked
         ↓
-inbox + 短状态回执 → 主会话
-        ↓
-leader 生成交付报告 → 主会话结论
+inbox → leader 生成唯一交付报告 → 主会话结论
 ```
 
-主会话只收到开始消息、短状态回执和交付报告；worker thread、review thread、事件详情都在
-账本里，需要时直接问主会话。review thread 是内部/管理视图，不再从用户通知里链接。
+主会话只收到开始消息和一份交付报告；终态回执已并入报告，不再额外发送。worker thread、
+review thread、事件详情都在账本里，需要时直接问主会话。review thread 是内部/管理视图，
+不再从用户通知里链接。
 
 一次交付报告示例：
 
@@ -478,9 +486,10 @@ Foreman 是本地优先、但权限很高的软件：它能启动会改代码、
 
 ## 状态
 
-Foreman 目前是 **1.8.x**。账本、租约、重试、完成契约、mock/T3 adapter、
-面板、worker 模式、全局默认配置和原生 Lineage 均已实现并有测试覆盖；
-真实 T3 + DimAgent 路径已在维护者机器上端到端验证。
+Foreman 目前是 **1.9.x**。账本、租约、重试、完成契约、风险验收、交付报告、
+直接回答、持久 watch、mock/T3 adapter、面板、worker 模式、全局默认配置和
+原生 Lineage 均已实现并有测试覆盖；真实 T3 + DimAgent 路径已在维护者机器上
+端到端验证。
 
 已知限制和路线图见 [docs/README.md](docs/README.md#status-and-limits) 和
 [Issues](https://github.com/Simon-He95/foreman/issues)；版本记录见

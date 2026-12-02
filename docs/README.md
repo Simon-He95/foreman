@@ -1,10 +1,10 @@
 # Foreman docs
 
 Foreman is a **one-session operations layer for T3 Code agent fleets**. The
-long-lived master thread is the only interface: it takes new requests, dispatches
-worker threads, receives completion/failure notifications, and answers task
-details by looking them up in the durable ledger. Users do not need to open each
-worker thread.
+long-lived master thread is the only interface: it answers simple questions
+directly, dispatches worker threads for real work, turns completion/failure
+events into one delivery report, and answers task details by looking them up in
+the durable ledger. Users do not need to open each worker thread.
 
 It is not a general-purpose agent runtime: T3 Code is the UI/thread host, and a
 T3 ACP provider (DimAgent, Codex, Claude, or a compatible provider) supplies the
@@ -41,7 +41,7 @@ queue, routing, status, and retry layer around them.
 
 ## Status and limits
 
-Foreman is 1.8.x. The ledger, leases, retries, completion contracts, verified
+Foreman is 1.9.x. The ledger, leases, retries, completion contracts, verified
 delivery gate, mock and T3 adapters, dashboard, workers, native lineage,
 resolved target plans,
 automatic T3 thread reconciliation, npm update awareness, schema migrations,

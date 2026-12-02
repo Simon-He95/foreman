@@ -48,7 +48,7 @@ foreman init
 | `reviewMode` | `FOREMAN_REVIEW_MODE` | `off`, `auto` (default; risk-bearing T3 tasks), or `always` |
 | `reviewProvider` / `reviewModel` / `reviewEffort` | `FOREMAN_REVIEW_PROVIDER` / `FOREMAN_REVIEW_MODEL` / `FOREMAN_REVIEW_EFFORT` | optional independent reviewer target; defaults to the worker target |
 | `notifyDetail` | `FOREMAN_NOTIFY_DETAIL` | `compact` (default) keeps the master receipt bounded; `full` includes the long result/summary. Full review JSON stays in the ledger in both cases |
-| `deliveryReport` | `FOREMAN_DELIVERY_REPORT` | `true` (default) composes a conclusion-first report after task completion; `false` falls back to raw task receipts. Requires the leader loop; `foreman daemon` and `--no-leader-loop` force raw receipts |
+| `deliveryReport` | `FOREMAN_DELIVERY_REPORT` | `true` (default) composes a conclusion-first report after task completion and suppresses the separate terminal status receipt; `false` falls back to raw task receipts. Requires the leader loop; `foreman daemon` and `--no-leader-loop` force raw receipts |
 
 ## T3
 

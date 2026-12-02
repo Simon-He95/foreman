@@ -35,11 +35,16 @@ user request
   -> user sees the conclusion in the main Run
 ```
 
-The daemon still sends a short operational receipt. When
-`deliveryReport: true` (default) and the task belongs to the current master, the
-receipt intentionally does **not** contain the truncated result; the answer is
-delivered by the report. If delivery reporting is disabled or unavailable, the
-full receipt remains the fallback.
+There is one start receipt and one final answer. When `deliveryReport: true`
+(default) and the task belongs to the current master, the daemon suppresses the
+terminal status receipt entirely; the delivery report is the only finish
+message. If delivery reporting is disabled or unavailable, the full terminal
+receipt remains the fallback.
+
+This is deliberate: a “✅ completed” card and a conclusion report are two
+messages describing the same event. The first is operational bookkeeping; the
+second is the product. Users get the second without having to reconcile it with
+the first.
 
 ## What the worker must return
 
@@ -66,6 +71,7 @@ The completion report is bounded:
 - no “ask Foreman for details” instruction;
 - no full worker transcript or internal thread dump;
 - evidence and artifacts only as needed;
+- when review ran, include the verdict and the reused/run/skipped check counts;
 - failures are explicit, never disguised as success;
 - multiple tasks are grouped by the original request, not one raw worker log
   per task;

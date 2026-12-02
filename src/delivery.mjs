@@ -1,4 +1,5 @@
 import { getTask } from "./db.mjs";
+import { parseReviewResult } from "./review.mjs";
 
 export const DELIVERY_REPORT_MARKER = "📋 交付报告";
 export const DELIVERY_REPORT_MAX_CHARS = 2400;
@@ -26,9 +27,17 @@ export function deliveryItems(items) {
 
 function taskConclusion(task) {
   const result = String(task.result || "").trim();
+  const error = String(task.error || "").trim();
+  const review = String(task.review_summary || "").trim();
+  // A terminal failure/block must lead with why it was not delivered, even if
+  // the worker also produced a partial result.
+  if (task.status !== "done") {
+    if (error) return error;
+    if (review) return review;
+  }
   if (result) return result;
-  if (task.review_summary) return String(task.review_summary).trim();
-  if (task.error) return String(task.error).trim();
+  if (review) return review;
+  if (error) return error;
   return "任务已结束，但 worker 没有返回可读结论。";
 }
 
@@ -47,13 +56,28 @@ function taskNextStep(task) {
   return "检查任务详情后再决定下一步。";
 }
 
-function taskReviewLine(task) {
+function taskReviewLine(task, db) {
   if (!task.review_verdict && !task.review_summary) return null;
   const verdict = task.review_verdict || task.review_state || "unknown";
   const summary = task.review_summary
     ? `：${clip(flat(task.review_summary), 320)}`
     : "";
-  return `验收：${verdict}${summary}`;
+  const checks = reviewChecksLine(task, db);
+  return [`验收：${verdict}${summary}`, checks].filter(Boolean).join("\n");
+}
+
+function reviewChecksLine(task, db) {
+  if (!task.review_task_id) return null;
+  const review = getTask(db, task.review_task_id);
+  if (!review?.review_result) return null;
+  const parsed = parseReviewResult(review.review_result);
+  const checks = parsed?.checks || {};
+  const parts = [
+    checks.reused?.length ? `复用 ${checks.reused.length} 项` : null,
+    checks.run?.length ? `新跑 ${checks.run.length} 项` : null,
+    checks.skipped?.length ? `跳过 ${checks.skipped.length} 项` : null,
+  ].filter(Boolean);
+  return parts.length ? `验收检查：${parts.join(" · ")}` : null;
 }
 
 export function buildFallbackDeliveryReport(db, items, { maxChars = DELIVERY_REPORT_MAX_CHARS } = {}) {
@@ -78,7 +102,7 @@ export function buildFallbackDeliveryReport(db, items, { maxChars = DELIVERY_REP
     } else {
       lines.push(`未交付（${task.status}）：${clip(taskConclusion(task), 1200)}`);
     }
-    const review = taskReviewLine(task);
+    const review = taskReviewLine(task, db);
     if (review) lines.push(review);
     if (task.artifact_path) lines.push(`产物：${clip(task.artifact_path, 300)}`);
     lines.push(`下一步：${taskNextStep(task)}`);
@@ -109,6 +133,8 @@ export function buildDeliveryContext(db, items, { maxChars = 9000 } = {}) {
       `ERROR: ${clip(task.error || "-", 600)}`,
       `REVIEW: ${task.review_verdict || task.review_state || "-"} ${clip(flat(task.review_summary || ""), 500)}`,
     ];
+    const checks = reviewChecksLine(task, db);
+    if (checks) lines.push(`${checks.replace("验收检查：", "REVIEW_CHECKS: ")}`);
     if (task.artifact_path) lines.push(`ARTIFACT: ${clip(task.artifact_path, 300)}`);
     if (task.thread_link) lines.push(`THREAD: ${clip(task.thread_link, 500)}`);
     return lines.join("\n");

@@ -120,27 +120,41 @@ returns a good result without the token, the task is marked `blocked`, not
 ## Verified delivery gate
 
 For risk-bearing T3 tasks, Foreman can launch a separate review thread after
-the worker finishes. Simple issue creation, one-shot external actions, and
-read-only lookups normally skip review; their worker result and any contract are
-already the evidence. The reviewer gets the original brief, optional `--accept` criteria,
-the worker result, and the worker worktree path. It returns `pass`, `fail`, or
-`needs_human`; only `pass` completes the parent. Review children are hidden from
-the user task list but remain in the ledger. See
+the worker finishes. Code changes, artifact/diff work, high-risk operations, and
+explicit `--review` are risk-bearing; simple issue creation, one-shot external
+actions, Q&A, and read-only lookups normally skip review. The reviewer gets the
+original brief, optional `--accept` criteria, the worker result, and the worker
+worktree path. It returns `pass`, `fail`, or `needs_human`; only `pass` completes
+the parent. Review children are hidden from the user task list, are not linked
+from notifications, and remain in the ledger for audit. See
 [review-gate.md](review-gate.md).
 
 ## Notifications
 
-Terminal states are pushed with `t3 thread send` to the bound master:
+A task starts with a receipt and finishes with one delivery report when
+`deliveryReport` is active:
 
 ```text
-📣 Foreman：✅ 完成：任务标题（tsk_...）· 4s
-<result>
-
-需要完整过程或细节，直接在主会话里问 Foreman。
+📣 Foreman：▶️ 开始：任务标题（tsk_...）
+工作区：...
+执行线程：...
 ```
 
-The master ACP agent recognizes the notification marker and ends that turn
-without calling the leader, so notifications do not create a second leader turn.
+```text
+📣 Foreman：📋 交付报告
+
+## 任务标题（tsk_...）
+结论：...
+依据：...
+验收：pass · 复用 1 项 · 新跑 2 项 · 跳过 1 项
+下一步：...
+```
+
+The terminal status receipt is suppressed in this mode; it is not a second
+user-facing completion message. When delivery reporting is off, Foreman falls
+back to the raw terminal receipt. The master ACP agent recognizes the
+notification marker and ends that turn without calling the leader, so
+notifications do not create a second leader turn.
 
 ## Task lookup
 

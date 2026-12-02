@@ -11,7 +11,9 @@ The short version:
 3. Foreman chooses a safe workspace **before** the worker starts.
 4. A T3 worker executes; deterministic contracts run before review.
 5. An independent reviewer checks the delivery against the task's acceptance.
-6. The master receives a short status receipt and, for a normal task, a bounded **delivery report** (done, blocked, or needs human).
+6. The master receives one start receipt and, for a normal task, one bounded
+   **delivery report** (done, blocked, or needs human). The terminal status
+   receipt is folded into the report instead of being delivered separately.
 
 The review child, worker thread, events, and worktree are implementation
 details. They stay in the ledger for audit; you do not need to open them to know
@@ -35,13 +37,13 @@ flowchart TD
     T3 --> R[Worker result]
     R --> C{Completion contract}
     C -->|fail| B[blocked: needs_human + notification]
-    C -->|pass, review off| DONE[done + status receipt + delivery report]
+    C -->|pass, review off| DONE[done -> inbox -> delivery report]
     C -->|pass, review on| RV[Independent review child]
     RV -->|pass| DONE
     RV -->|fail / needs_human| B
-    DONE --> N[Inbox + short status receipt]
+    DONE --> N[Inbox: terminal event]
     B --> N
-    N --> U2[Leader loop sends conclusion report to the master]
+    N --> U2[Leader loop sends the single conclusion report to the master]
 ```
 
 The review child is deliberately **not** a second user-facing task. It has
@@ -121,9 +123,11 @@ The parent becomes `done` only on a review `pass` (or immediately when review is
 off and the contract passes). A `fail` or `needs_human` becomes `blocked`.
 Inbox rows are emitted once.
 
-With `deliveryReport: true` (the default), a successful task sends a short
-operational receipt and the leader loop composes a separate, bounded delivery
-report. The report is the user-facing answer; the receipt is audit/status.
+With `deliveryReport: true` (the default), a successful task sends one start
+receipt and then the leader loop composes the single, bounded delivery report.
+The terminal status receipt is suppressed, so the report is not competing with
+a separate “completed” card. The report is the user-facing answer; the ledger
+keeps the audit trail.
 
 ## Complete example
 
@@ -159,23 +163,28 @@ tsk_01J8X...  queued
              review_result: pass · reused 1 · ran 2 · skipped 1
              review_passed
              inbox: task_completed
-             notification -> master (short status)
              leader loop -> delivery report -> master
+             (no separate terminal status card)
 ```
 
 The worker worktree contains the change. The main checkout still contains the
 user's original dirty files; it is not reset or stashed.
 
-### Final status receipt
+### No terminal status card
 
-With `deliveryReport: true`, the operational receipt is deliberately short:
+With `deliveryReport: true`, the daemon deliberately does **not** send a
+terminal `✅ 完成` or `✅ 验收通过` receipt. The inbox still receives the
+terminal event, but the user-facing finish message is the report below.
+
+This removes the old duplicate-message pattern:
 
 ```text
-📣 Foreman：✅ 验收通过：Fix expired-session redirect（tsk_01J8X...）
-验收：pass · 复用 1 项 · 新跑 2 项 · 跳过 1 项
-工作区：隔离 worktree（dirty snapshot；主 checkout 未动）
-结论报告正在生成，将发送到主会话。
+✅ 完成 ... 结论报告正在生成
+（5 seconds later）
+📋 交付报告 ...
 ```
+
+The start receipt remains useful; the terminal receipt is not.
 
 ### Delivery report
 
@@ -197,7 +206,8 @@ assistant update in the main Run. It does not call the leader again.
 
 ### Failure report
 
-If the reviewer finds a blocker, the user gets a short status plus a report:
+If the reviewer finds a blocker, the user gets one report (not a short status
+plus a report):
 
 ```text
 📋 交付报告
@@ -226,9 +236,9 @@ conversation.
 What does reach the master is:
 
 - start: task title/id, workspace kind, T3 link;
-- finish: a short operational receipt;
-- delivery report: conclusion-first answer, evidence/artifacts, review verdict,
-  risks, and next step, normally under about 2.4k characters.
+- finish: one delivery report with conclusion-first answer,
+  evidence/artifacts, review verdict, reused/run/skipped counts, risks, and next
+  step, normally under about 2.4k characters.
 
 `notifyDetail` still controls the fallback raw receipt when delivery reports are
 disabled. `deliveryReport: true` is the default; `deliveryReport: false` restores
@@ -249,7 +259,7 @@ emits the report as an assistant message instead.
 
 | Surface | What is visible | What is hidden |
 | --- | --- | --- |
-| Master Run | start message, short status receipt, delivery report, task lookup answers | review child thread, worker prompt, raw events |
+| Master Run | start message, delivery report, task lookup answers | review child thread, terminal status receipt, worker prompt, raw events |
 | Dashboard | queued/running/验收中/done/blocked, workspace label, review summary, evidence counts (`复用/新跑/跳过`) | review child as a normal task |
 | CLI `status` | authoritative state card, workspace, review state | full review JSON unless queried |
 | SQLite / API by id | brief, result, events, criteria, checks, findings | nothing — it is the audit source |
@@ -271,9 +281,9 @@ delivered to the Foreman master thread.
   `user-untracked`, and the worker `receipt.txt` did not appear there.
 
 The following recorded messages predate the `deliveryReport` default and show
-the raw-receipt fallback; current successful tasks add the bounded delivery
-report described above, and older receipts may still show review-thread links
-that current notifications suppress. Actual messages read back from the T3
+the raw-receipt fallback; current successful tasks send the single bounded
+delivery report described above, suppress the terminal receipt, and omit
+review-thread links from notifications. Actual messages read back from the T3
 thread (paths shortened by the verifier):
 
 ```text
@@ -347,8 +357,8 @@ when the leader did not explicitly request that effort.
 
 | Situation | State | What the user gets |
 | --- | --- | --- |
-| Worker + contract + review pass | `done` | short pass receipt + delivery report |
-| Worker + contract pass, review off | `done` | short completion receipt + delivery report |
+| Worker + contract + review pass | `done` | one delivery report |
+| Worker + contract pass, review off | `done` | one delivery report |
 | Contract fail | `blocked` | concrete contract failure; no review |
 | Review fail | `blocked` | findings; retry creates a fresh attempt/review |
 | Review needs human | `blocked` | reviewer summary; no silent pass |

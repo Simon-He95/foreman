@@ -90,11 +90,14 @@ the same project. A Scratch master (or any other-project master) falls back to a
 top-level T3 worker; the task still runs, but the T3 side panel cannot show a
 parent/child relationship. Create/open a master in the task project.
 
-Current releases include the worker `执行线程` link in start and terminal
-notifications, so the worker remains directly reachable even for a cross-project
-fallback. Review threads are internal/admin views and are not linked from user
-notifications; the delivery report carries the verdict and evidence. If links
-are absent, the running process is an older build; install/restart it.
+Current releases include the worker `执行线程` link in the start receipt, so the
+worker remains directly reachable even for a cross-project fallback. With
+delivery reporting active, the terminal status receipt is suppressed and the
+delivery report is the finish message; raw terminal receipts remain when
+delivery reporting is off. Review threads are internal/admin views and are not
+linked from user notifications; the delivery report carries the verdict and
+evidence. If links are absent, the running process is an older build;
+install/restart it.
 
 ## No completion notification
 
@@ -102,6 +105,12 @@ are absent, the running process is an older build; install/restart it.
 foreman master show
 foreman master test
 ```
+
+With the default `deliveryReport: true`, a missing terminal `✅ 完成` receipt
+is expected: the finish message is the one `📋 交付报告` from the leader loop.
+If neither arrives, check that `foreman up` is running with the leader loop
+(not `--no-leader-loop`) and that the ledger has an unconsumed inbox item.
+`deliveryReport: false` restores the raw terminal receipt.
 
 If the bound master thread was deleted, `master show` still prints its id but
 T3 will reject it. Create/bind a new one:

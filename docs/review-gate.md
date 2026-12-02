@@ -47,9 +47,13 @@ needs_human → blocked for a human decision
 The review is a separate T3 thread. The parent task stays visible as one task;
 the review child is an implementation detail and is excluded from the dashboard
 and task totals. It is not linked from user notifications; the delivery report
-contains the verdict and a short evidence summary. The full review JSON remains
-in the ledger for audit, while the review task's user-visible result is rendered
-as a human-readable verdict.
+contains the verdict, a short evidence summary, and reused/run/skipped counts.
+The full review JSON remains in the ledger for audit, while the review task's
+user-visible result is rendered as a human-readable verdict.
+
+When delivery reporting is active, the parent's terminal status receipt is also
+suppressed. There is one start receipt and one final report; the internal review
+does not produce a second user-facing completion message.
 
 ## What the reviewer checks
 

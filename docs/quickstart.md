@@ -119,11 +119,14 @@ writing a broken config.
 provider; add `--leader <mode> --leader-model <model>` only when that provider is
 available. If you omit `--yes`, the wizard offers the same choices.
 
-Real T3 tasks now go through the **verified delivery gate** by default: a separate
-review thread checks the result against the brief, the worker worktree, and any
-`--accept` criteria. Pass becomes `done`; fail or `needs_human` becomes one
-`blocked` task with the reviewer summary. Use `--no-review`, `--review`, or
-`reviewMode` when you need a different policy; see
+Risk-bearing T3 tasks now go through the **verified delivery gate** by default:
+code changes, artifact/diff work, high-risk operations, and explicit `--review`
+get a separate review check against the brief, the worker worktree, and any
+acceptance criteria. Simple Q&A, messages, and read-only lookups skip it. Pass
+becomes `done`; fail or `needs_human` becomes one `blocked` task with the
+reviewer summary. Review threads are internal/admin and are not linked from
+notifications; the delivery report carries the verdict and evidence. Use
+`--no-review`, `--review`, or `reviewMode` for a different policy; see
 [the review gate](review-gate.md); the complete lifecycle and notification
 examples are in [delivery flow](delivery-flow.md).
 

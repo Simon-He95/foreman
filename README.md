@@ -10,7 +10,7 @@
 [![npm](https://img.shields.io/npm/v/foreman-ops.svg)](https://www.npmjs.com/package/foreman-ops)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.13-339933.svg)](package.json)
-[![Status: 1.8](https://img.shields.io/badge/status-1.8-2f6b4f.svg)](#status)
+[![Status: 1.9](https://img.shields.io/badge/status-1.9-2f6b4f.svg)](#status)
 
 You talk to one Foreman session. It dispatches work to as many worker threads
 as the task needs, watches the whole history, receives every completion, and
@@ -21,6 +21,22 @@ This is not a better multi-agent orchestration engine. It is the **one-session
 operations layer** around T3's existing delegation and workflow primitives.
 
 ![Foreman dashboard](docs/assets/dashboard-live.png)
+
+## What feels different in 1.9
+
+Foreman 1.9 is answer-first, not receipt-first:
+
+- **Ask, don't dispatch** — greetings and current time/date are answered directly.
+  They do not create a task or a review thread.
+- **One start, one answer** — a task gets a start receipt and then a
+  conclusion-first delivery report. When delivery reporting is active, the
+  terminal status receipt is suppressed instead of competing with the answer.
+- **Review only where it pays** — code, artifact/diff work, high-risk
+  operations, and explicit `--review` requests get an independent acceptance
+  pass. Simple lookups, messages, and Q&A do not. Review is an internal/admin
+  thread; users see the verdict and evidence in the report, not raw JSON.
+- **Every report carries proof** — conclusion, evidence, artifacts, review
+  verdict, reused/run/skipped check counts, and the next step.
 
 Foreman is the missing operations layer between you and a coding-agent UI:
 
@@ -45,7 +61,7 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   terminal history is kept unless explicitly pruned.
 - **Push completions** — terminal states land in an inbox and wake the leader;
   you get one start message and one conclusion-first delivery report, not a
-  thread to babysit.
+  terminal status receipt plus a thread to babysit.
 - **Truthful dispatch** — confirmed task ids are shown; a prose “dispatched”
   claim without an `add_task` confirmation is surfaced as a warning. Recurring
   checks are registered as durable watches, not long-lived worker loops.
@@ -53,8 +69,9 @@ Foreman is the missing operations layer between you and a coding-agent UI:
   task-aware update path; no silent hot replacement of running work.
 - **Delivery, not just completion** — when a task finishes, Foreman returns a
   conclusion-first report in the main conversation, including evidence and
-  review state; the user does not have to ask a second time. See
-  [delivery](docs/delivery.md).
+  review state; the terminal receipt is folded into that report rather than
+  becoming a competing status message. The user does not have to ask a second
+  time. See [delivery](docs/delivery.md).
 - **One answer** — counts and status come from the same SQLite ledger; the CLI
   and dashboard use the full state card, while the leader gets a compact,
   budgeted version.
@@ -528,8 +545,9 @@ See [SECURITY.md](SECURITY.md) and [docs/security.md](docs/security.md).
 
 ## Status
 
-Foreman is **1.8.x**. The ledger, leases, retries, completion contracts, mock
-adapter, T3 adapter, dashboard, worker mode, native lineage path, schema
+Foreman is **1.9.x**. The ledger, leases, retries, completion contracts,
+risk-scoped verification, delivery reports, direct answers, durable watches,
+mock/T3 adapters, dashboard, worker mode, native lineage path, schema
 migrations, Linux/macOS CI, and a Windows smoke job are implemented and covered
 by the test suite (`npm test`). The real T3 + DimAgent path was exercised
 end-to-end against T3 `0.1.11`; see [docs/verification.md](docs/verification.md).

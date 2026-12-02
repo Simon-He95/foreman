@@ -2295,17 +2295,40 @@ test("fallback delivery reports lead with the worker conclusion", () => {
       adapter: "mock",
       projectPath: dir,
     });
+    const review = addTask(db, {
+      title: "内审（内部）：查询仓库创建日期",
+      brief: "independent review",
+      adapter: "mock",
+      projectPath: dir,
+      reviewOf: task.id,
+    });
+    updateTask(db, review.id, {
+      status: "done",
+      review_result: JSON.stringify({
+        verdict: "pass",
+        summary: "日期与 API 结果一致",
+        criteria: [],
+        checks: {
+          reused: ["worker's API response"],
+          run: ["repository metadata check"],
+          skipped: ["full suite"],
+        },
+        findings: [],
+      }),
+    });
     updateTask(db, task.id, {
       status: "done",
       result: "仓库创建于 2025-05-22。",
       review_verdict: "pass",
       review_summary: "日期与 API 结果一致",
+      review_task_id: review.id,
     });
     const report = buildFallbackDeliveryReport(db, [
       { kind: "task_completed", task_id: task.id },
     ]);
     assert.match(report, /^📋 交付报告/);
     assert.match(report, /仓库创建于 2025-05-22/);
+    assert.match(report, /验收检查：复用 1 项 · 新跑 1 项 · 跳过 1 项/);
     assert.doesNotMatch(report, /问 Foreman/);
   } finally {
     db.close();
@@ -2336,6 +2359,7 @@ test("fallback delivery reports preserve failed and blocked outcomes", () => {
     });
     updateTask(db, blocked.id, {
       status: "blocked",
+      result: "partial worker output that sounds successful",
       error: "waiting for human approval",
     });
     const report = buildFallbackDeliveryReport(db, [
@@ -2344,6 +2368,7 @@ test("fallback delivery reports preserve failed and blocked outcomes", () => {
     ]);
     assert.match(report, /未交付（failed）：external service unavailable/);
     assert.match(report, /未交付：waiting for human approval/);
+    assert.doesNotMatch(report, /partial worker output that sounds successful/);
     assert.match(report, /下一步：/);
   } finally {
     db.close();
@@ -5435,6 +5460,68 @@ test("daemon notifications carry the worker thread link", async () => {
       /https:\/\/app\.t3\.codes\/threads\/project\/worker-thread/,
     );
     await daemon.stop();
+  } finally {
+    await daemon.stop().catch(() => {});
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("delivery mode leaves the terminal message to the report", async () => {
+  const dir = tempDir();
+  const out = path.join(dir, "t3-notify-args.txt");
+  const script = path.join(dir, "fake-t3-delivery.sh");
+  fs.writeFileSync(
+    script,
+    `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(out)}\n`,
+    { mode: 0o755 },
+  );
+  const config = testConfig(dir, {
+    adapter: "t3",
+    t3Bin: script,
+    reviewMode: "off",
+    workspaceMode: "never",
+  });
+  const db = openDb(config.dbPath);
+  const daemon = new Daemon({
+    db,
+    config,
+    adapters: {
+      t3: {
+        leaseMs: 1000,
+        async start() {
+          return { threadId: "delivery-worker", link: "https://t3.test/delivery" };
+        },
+        async poll() {
+          return { state: "done", result: "DELIVERY_ONLY" };
+        },
+      },
+    },
+    logger: quiet,
+  });
+  try {
+    setMeta(db, "master_thread_id", "mcp:delivery-master");
+    const task = addTask(db, {
+      title: "delivery only",
+      brief: "finish",
+      adapter: "t3",
+      projectPath: dir,
+      masterThreadId: "mcp:delivery-master",
+    });
+    await daemon.start();
+    await waitFor(() => {
+      const current = getTask(db, task.id);
+      return current.status === "done" ? current : null;
+    });
+    await waitFor(() => fs.existsSync(out) ? fs.readFileSync(out, "utf8") : null);
+    const text = fs.readFileSync(out, "utf8");
+    assert.match(text, /▶️ 开始：delivery only/);
+    assert.doesNotMatch(text, /✅ 完成|验收通过/);
+    assert.ok(
+      unconsumedInbox(db).some(
+        (item) => item.kind === "task_completed" && item.task_id === task.id,
+      ),
+    );
   } finally {
     await daemon.stop().catch(() => {});
     db.close();

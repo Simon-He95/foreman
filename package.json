@@ -1,7 +1,7 @@
 {
   "name": "foreman-ops",
   "version": "1.9.0",
-  "description": "One long-lived session for coding-agent fleets on T3 Code: dispatch, track, and query all work from one master thread.",
+  "description": "One long-lived session for coding-agent fleets on T3 Code: ask, dispatch, and get one verified delivery report from the master thread.",
   "type": "module",
   "license": "MIT",
   "author": "Simon He (https://github.com/Simon-He95)",
@@ -17,6 +17,8 @@
     "ai-agents",
     "agent-orchestration",
     "one-session",
+    "delivery-report",
+    "verified-delivery",
     "coding-agents",
     "control-plane",
     "t3-code",

@@ -4,7 +4,7 @@ All notable changes to Foreman are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [1.9.0] - 2026-12-01
+## [1.9.0] - 2026-12-02
 
 ### Added
 
@@ -34,21 +34,29 @@ All notable changes to Foreman are documented here. The format follows
   conversation through the ACP report marker. Failed/blocked outcomes are
   explicitly marked as not delivered; multiple tasks are grouped by request and
   worker transcripts stay out of the main context.
-- Direct answers: trivial current-time/date questions are answered by the leader
-  without dispatching a worker, and task briefs can carry an explicit
-  `deliverable` for the final user-visible result.
+- Single finish message: when delivery reporting is active, the terminal status
+  receipt is suppressed and the delivery report is the only finish message. The
+  start receipt remains. This removes the “✅ 完成/结论报告正在生成” card that
+  competed with the actual answer.
+- Reports now carry review proof: the verdict plus reused/run/skipped check
+  counts are included in both the leader envelope and the deterministic
+  fallback report.
+- Direct answers: trivial greetings and current-time/date questions are answered
+  by the leader without dispatching a worker, and task briefs can carry an
+  explicit `deliverable` for the final user-visible result.
 - Delivery fallback: if the leader backend fails, times out, or returns only a
   status, a deterministic report is built from the task result/error/review. Raw
   completion receipts remain for `deliveryReport: false`, daemon-only mode, and
   `--no-leader-loop`.
 - Review ergonomics: `auto` review no longer triggers on acceptance alone; it is
   reserved for code/artifact/diff/high-risk work or explicit review. Review
-  tasks render a human-readable verdict (the raw JSON stays in the ledger), and
-  review-thread links are not included in user notifications.
+  tasks render a human-readable verdict (the raw JSON stays in the ledger),
+  review-thread links are not included in user notifications, and the review
+  child is excluded from user task counts.
 
 ### Verification
 
-- `npm test`: 131 passing; cross-platform suite: 2 passing.
+- `npm test`: 132 passing; cross-platform suite: 2 passing.
 
 ## [1.8.4] - 2026-12-01
 

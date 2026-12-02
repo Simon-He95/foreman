@@ -48,6 +48,15 @@ const THREAD_RECONCILE_BOOT_DELAY_MS = 8000;
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const UPDATE_CHECK_BOOT_DELAY_MS = 6000;
 
+function isDeliveryTask(db, config, task) {
+  return Boolean(
+    config.deliveryReport !== false &&
+      task?.master_thread_id &&
+      task.master_thread_id === getMeta(db, "master_thread_id") &&
+      !task.watch_id,
+  );
+}
+
 function isAwaitingReview(task) {
   return Boolean(
     task &&
@@ -946,9 +955,7 @@ export class Daemon {
                 thread_link: started.link,
                 thread_id: started.threadId,
               }),
-              this.config.deliveryReport !== false &&
-              task.master_thread_id &&
-              task.master_thread_id === getMeta(this.db, "master_thread_id")
+              isDeliveryTask(this.db, this.config, task)
                 ? "完成后我会直接给出结论报告。"
                 : null,
             ]
@@ -1074,12 +1081,15 @@ export class Daemon {
       status: "lost",
     });
     this.logger.warn(`[daemon] lost ${fresh.id}: ${why}`);
-    notifyMaster(
-      this.db,
-      this.config,
-      `⚠️ 任务「${fresh.title}」的 T3 thread 已消失，已标记为失联；未自动重开。`,
-      fresh.master_thread_id,
-    );
+    const lostDelivery = isDeliveryTask(this.db, this.config, fresh);
+    if (!lostDelivery) {
+      notifyMaster(
+        this.db,
+        this.config,
+        `⚠️ 任务「${fresh.title}」的 T3 thread 已消失，已标记为失联；未自动重开。`,
+        fresh.master_thread_id,
+      );
+    }
     if (fresh.review_of) {
       const parent = getTask(this.db, fresh.review_of);
       if (parent && !["done", "failed", "cancelled"].includes(parent.status)) {
@@ -1107,12 +1117,14 @@ export class Daemon {
           review: { state: "needs_human", summary: reasonText },
           status: "blocked",
         });
-        notifyMaster(
-          this.db,
-          this.config,
-          `⛔ 验收线程失联：${parent.title}（${parent.id}）\n${reasonText}\n${threadReceipt(fresh, "验收线程") || `验收线程：${fresh.id}`}`,
-          parent.master_thread_id,
-        );
+        if (!isDeliveryTask(this.db, this.config, parent)) {
+          notifyMaster(
+            this.db,
+            this.config,
+            `⛔ 验收线程失联：${parent.title}（${parent.id}）\n${reasonText}\n${threadReceipt(fresh, "验收线程") || `验收线程：${fresh.id}`}`,
+            parent.master_thread_id,
+          );
+        }
       }
     }
     return updated;
@@ -1173,12 +1185,14 @@ export class Daemon {
         error: reason,
         review: { state: "needs_human" },
       });
-      notifyMaster(
-        this.db,
-        this.config,
-        `⛔ 验收无法启动：${fresh.title}（${fresh.id}）\n${reason}`,
-        fresh.master_thread_id,
-      );
+      if (!isDeliveryTask(this.db, this.config, fresh)) {
+        notifyMaster(
+          this.db,
+          this.config,
+          `⛔ 验收无法启动：${fresh.title}（${fresh.id}）\n${reason}`,
+          fresh.master_thread_id,
+        );
+      }
       this.finishWatchTask(getTask(this.db, fresh.id) || fresh, "blocked");
       return getTask(this.db, fresh.id);
     }
@@ -1310,11 +1324,7 @@ export class Daemon {
     const blockers = reviewBlockers(parsed, fullDetail ? 3 : 2);
     const resultLimit = fullDetail ? 700 : 180;
     const summaryLimit = fullDetail ? 900 : 320;
-    const deliveryMode =
-      this.config.deliveryReport !== false &&
-      parent.master_thread_id &&
-      parent.master_thread_id === getMeta(this.db, "master_thread_id") &&
-      !parent.watch_id;
+    const deliveryMode = isDeliveryTask(this.db, this.config, parent);
     const passReceipt = deliveryMode
       ? [
           `✅ 验收通过：${parent.title}（${parent.id}）`,
@@ -1385,12 +1395,18 @@ export class Daemon {
     this.logger.info(
       `[daemon] review ${passed ? "passed" : "blocked"} ${parent.id} via ${review.id}`,
     );
-    notifyMaster(
-      this.db,
-      this.config,
-      notification,
-      parent.master_thread_id,
-    );
+    if (deliveryMode) {
+      this.logger.info(
+        `[daemon] delivery report queued for ${parent.id}; terminal receipt suppressed`,
+      );
+    } else {
+      notifyMaster(
+        this.db,
+        this.config,
+        notification,
+        parent.master_thread_id,
+      );
+    }
     this.finishWatchTask(parentUpdated, parentStatus);
     return parentUpdated;
   }
@@ -1401,6 +1417,7 @@ export class Daemon {
     if (fresh.review_of) {
       return this.finalizeReviewTask(fresh, outcome);
     }
+    const deliveryMode = isDeliveryTask(this.db, this.config, fresh);
     const state = outcome.state;
     let status =
       state === "done"
@@ -1503,11 +1520,6 @@ export class Daemon {
         effort: fresh.effort,
       });
       this.logger.info(`[daemon] done ${fresh.id} "${fresh.title}"`);
-      const deliveryMode =
-        this.config.deliveryReport !== false &&
-        fresh.master_thread_id &&
-        fresh.master_thread_id === getMeta(this.db, "master_thread_id") &&
-        !fresh.watch_id;
       const doneNotice = deliveryMode
         ? [
             `${fresh.adapter === "mock" ? "🧪 MOCK " : ""}✅ 完成：${fresh.title}（${fresh.id}）· ${formatDuration(ts - (fresh.started_at || fresh.created_at))}`,
@@ -1522,12 +1534,14 @@ export class Daemon {
               ? "这是演练结果，不是真实执行。需要真实数据请在 foreman.config.json 设置 adapter=t3，并把 default project adapter 切到 t3。"
               : "需要完整过程或细节，直接在主会话里问 Foreman。"
           }`;
-      notifyMaster(
-        this.db,
-        this.config,
-        doneNotice,
-        fresh.master_thread_id,
-      );
+      if (!deliveryMode) {
+        notifyMaster(
+          this.db,
+          this.config,
+          doneNotice,
+          fresh.master_thread_id,
+        );
+      }
     } else if (status === "failed") {
       this.stats.failed += 1;
       appendInbox(this.db, "task_failed", fresh.id, {
@@ -1540,12 +1554,14 @@ export class Daemon {
         effort: fresh.effort,
       });
       this.logger.warn(`[daemon] failed ${fresh.id} "${fresh.title}": ${error}`);
-      notifyMaster(
-        this.db,
-        this.config,
-        `❌ 失败：${fresh.title}（${fresh.id}）\n${String(error || "").slice(0, 1200)}\n${threadReceipt(fresh) || "执行线程：-"}\n\n需要完整过程或细节，直接在主会话里问 Foreman。`,
-        fresh.master_thread_id,
-      );
+      if (!deliveryMode) {
+        notifyMaster(
+          this.db,
+          this.config,
+          `❌ 失败：${fresh.title}（${fresh.id}）\n${String(error || "").slice(0, 1200)}\n${threadReceipt(fresh) || "执行线程：-"}\n\n需要完整过程或细节，直接在主会话里问 Foreman。`,
+          fresh.master_thread_id,
+        );
+      }
     } else if (status === "blocked") {
       appendInbox(this.db, "needs_human", fresh.id, {
         title: fresh.title,
@@ -1556,12 +1572,14 @@ export class Daemon {
         effort: fresh.effort,
       });
       this.logger.warn(`[daemon] blocked ${fresh.id} "${fresh.title}": ${error}`);
-      notifyMaster(
-        this.db,
-        this.config,
-        `⛔ 等待人工：${fresh.title}（${fresh.id}）\n${String(error || "").slice(0, 1200)}\n${threadReceipt(fresh) || "执行线程：-"}\n\n需要完整过程或细节，直接在主会话里问 Foreman。`,
-        fresh.master_thread_id,
-      );
+      if (!deliveryMode) {
+        notifyMaster(
+          this.db,
+          this.config,
+          `⛔ 等待人工：${fresh.title}（${fresh.id}）\n${String(error || "").slice(0, 1200)}\n${threadReceipt(fresh) || "执行线程：-"}\n\n需要完整过程或细节，直接在主会话里问 Foreman。`,
+          fresh.master_thread_id,
+        );
+      }
     } else {
       this.stats.cancelled += 1;
     }

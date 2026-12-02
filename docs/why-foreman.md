@@ -27,15 +27,20 @@ Task intake can carry an idempotency key. Leases and heartbeats distinguish
 An agent ending its turn is not proof of completion. A task can require a
 completion token, a non-empty artifact, an artifact marker, or a git diff.
 Failure becomes `blocked` with the exact contract error, not a false success.
-On real T3 tasks, the verified-delivery gate adds an independent review thread
-with a `pass` / `fail` / `needs_human` verdict, so the operator gets one task
-summary instead of another thread to inspect.
+On real T3 tasks the verified-delivery gate is risk-scoped: code changes,
+artifact/diff work, high-risk operations, and explicit `--review` get an
+independent `pass` / `fail` / `needs_human` verdict. Simple lookups, messages,
+and Q&A skip it. The review thread is internal/admin; the operator sees the
+verdict, evidence, and reused/run/skipped counts in the delivery report, not raw
+JSON or a second thread to inspect.
 
 ### 3. One operator answer
 
-The long-lived master session is the interface. It dispatches work, absorbs
-completions, and can look up the ledger for a task's brief, result, error, and
-event trail without making the operator visit every thread.
+The long-lived master session is the interface. It dispatches work, answers
+questions that need no execution directly, absorbs completions, and can look up
+the ledger for a task's brief, result, error, and event trail without making the
+operator visit every thread. A task produces a start receipt and one final
+delivery report; the terminal status card is folded into that report.
 
 ## T3 boundary
 
@@ -53,11 +58,15 @@ moving queue that must survive restarts and be explainable later, use Foreman.
 npm run demo:resilience
 ```
 
-The demo shows all three promises against the deterministic mock adapter:
+The demo shows the three durability promises against the deterministic mock
+adapter:
 
 1. duplicate intake returns the same task;
 2. an agent result without the required token becomes `blocked`;
 3. a running task survives a control-plane restart and completes once.
+
+The test suite also covers direct answers and risk-scoped review, so simple work
+does not create a task or a second review thread.
 
 For real T3 coverage and CI evidence, see [verification.md](verification.md).
 

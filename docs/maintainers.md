@@ -4,10 +4,11 @@
 
 Use these values for the repository settings; they are the canonical copy:
 
-- **Description**: `Always-on control plane for coding-agent fleets on T3 Code. A durable SQLite task ledger, leased worker threads, retries, and accurate status from one leader.`
+- **Description**: `One long-lived session for coding-agent fleets on T3 Code: ask, dispatch, and get one verified delivery report from a durable SQLite ledger.`
 - **Homepage**: `https://github.com/Simon-He95/foreman#readme`
 - **Topics**: `ai-agents`, `agent-orchestration`, `coding-agents`, `control-plane`,
-  `t3-code`, `task-queue`, `sqlite`, `acp`, `claude`, `codex`, `dimagent`
+  `one-session`, `delivery-report`, `verified-delivery`, `t3-code`, `task-queue`,
+  `sqlite`, `acp`, `claude`, `codex`, `dimagent`
 - **Social preview**: [`assets/social-preview.png`](assets/social-preview.png)
   (GitHub → Settings → General → Social preview; the API has no upload endpoint)
 - **Issues**: on; **Discussions**: on; **Wiki**: off; **Projects**: off
